@@ -27,6 +27,7 @@ const { PLAYER_ORDER } = require("./shared/constants.js");
 const PORT = process.env.PORT || 3001;
 
 const app = express();
+app.get("/health", (req, res) => res.status(200).json({ ok: true, service: "ludo-server" }));
 app.use(express.static(__dirname));
 const httpServer = http.createServer(app);
 
