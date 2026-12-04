@@ -90,7 +90,7 @@ async function runE2E() {
             const joinB = await emitAck(clientB, "ROOM_JOIN", { roomId, clientId: "client-b", name: "Bob" });
             assert.strictEqual(joinB.ok, true);
             assert.strictEqual(typeof joinB.you.playerToken, "string");
-            assert.strictEqual(joinB.you.color, "green");
+            assert.strictEqual(joinB.you.color, "blue");
 
             const joinedPayload = await joinedPromise;
             assert.strictEqual("hostClientId" in joinedPayload, false);
@@ -134,12 +134,13 @@ async function runE2E() {
         });
 
         await check("boucle réelle GAME_ROLL_REQUEST -> GAME_ROLL_RESULT puis GAME_MOVE_REQUEST -> GAME_MOVE_RESULT", async () => {
-            const clientsByIndex = [
-                { socket: clientA, clientId: "client-a", color: "red" },
-                { socket: clientB, clientId: "client-b", color: "green" },
-                { socket: clientC, clientId: "client-c", color: "blue" },
-                { socket: clientD, clientId: "client-d", color: "yellow" }
-            ];
+            const clientsByColor = {
+                red: { socket: clientA, clientId: "client-a", color: "red" },
+                blue: { socket: clientB, clientId: "client-b", color: "blue" },
+                green: { socket: clientC, clientId: "client-c", color: "green" },
+                yellow: { socket: clientD, clientId: "client-d", color: "yellow" }
+            };
+            const clientsByIndex = officialState.activePlayers.map(color => clientsByColor[color]);
 
             let moved = false;
             for (let attempt = 0; attempt < 100 && !moved; attempt++) {
@@ -205,12 +206,14 @@ async function runE2E() {
 
             // Si le tour est sur un autre joueur, on avance ou on complète son coup jusqu'à ce que client-a soit actif
             const otherClients = {
-                1: { socket: clientB, clientId: "client-b" },
-                2: { socket: clientC, clientId: "client-c" },
-                3: { socket: clientD, clientId: "client-d" }
+                blue: { socket: clientB, clientId: "client-b" },
+                green: { socket: clientC, clientId: "client-c" },
+                yellow: { socket: clientD, clientId: "client-d" }
             };
-            for (let step = 0; step < 60 && officialState.currentPlayerIndex !== 0; step++) {
-                const actor = otherClients[officialState.currentPlayerIndex];
+            const redTurnIndex = officialState.activePlayers.indexOf("red");
+            for (let step = 0; step < 60 && officialState.currentPlayerIndex !== redTurnIndex; step++) {
+                const activeColor = officialState.activePlayers[officialState.currentPlayerIndex];
+                const actor = otherClients[activeColor];
                 if (officialState.diceRolled) {
                     const legal = officialState.legalMoves[0];
                     const mv = await emitAck(actor.socket, "GAME_MOVE_REQUEST", {
@@ -228,11 +231,11 @@ async function runE2E() {
                 }
             }
 
-            if (officialState.currentPlayerIndex === 0 && !officialState.diceRolled) {
+            if (officialState.activePlayers[officialState.currentPlayerIndex] === "red" && !officialState.diceRolled) {
                 const rollAfterReconn = await emitAck(clientA2, "GAME_ROLL_REQUEST", { roomId, clientId: "client-a" });
                 assert.strictEqual(rollAfterReconn.ok, true);
                 assert.ok(rollAfterReconn.diceValue >= 1 && rollAfterReconn.diceValue <= 6);
-            } else if (officialState.currentPlayerIndex === 0 && officialState.diceRolled) {
+            } else if (officialState.activePlayers[officialState.currentPlayerIndex] === "red" && officialState.diceRolled) {
                 const legal = officialState.legalMoves[0];
                 const moveAfterReconn = await emitAck(clientA2, "GAME_MOVE_REQUEST", {
                     roomId,

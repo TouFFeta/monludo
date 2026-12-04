@@ -3,35 +3,35 @@
    ============================================================ */
 
 :root {
-    --bg: #0A0D11;
-    --bg-elev: #0F1318;
-    --surface: #14181D;
-    --surface-2: #1A1F25;
-    --surface-3: #21272E;
-    --border: #232A32;
-    --border-strong: #303840;
+    --bg: #07150F;
+    --bg-elev: #0B1C15;
+    --surface: #10251C;
+    --surface-2: #173328;
+    --surface-3: #214334;
+    --border: #294638;
+    --border-strong: #3A5D49;
 
-    --text: #EDEFF1;
-    --text-muted: #8B949E;
-    --text-dim: #5A636D;
+    --text: #F4F4EC;
+    --text-muted: #B5C4B8;
+    --text-dim: #83998B;
 
-    --green: #2E9E5E;
-    --green-hover: #38B86E;
-    --green-soft: rgba(46, 158, 94, 0.12);
-    --green-border: rgba(46, 158, 94, 0.4);
-    --green-glow: rgba(46, 158, 94, 0.28);
+    --green: #3CA963;
+    --green-hover: #51C178;
+    --green-soft: rgba(60, 169, 99, 0.14);
+    --green-border: rgba(89, 190, 122, 0.42);
+    --green-glow: rgba(71, 185, 112, 0.28);
 
-    --red: #E05252;
-    --blue: #3E7FC9;
-    --yellow: #E5B22C;
+    --red: #C94C4C;
+    --blue: #4B83B6;
+    --yellow: #D7AD52;
 
-    --board-cell: #F5F0E4;
-    --board-cell-track: #FBF8F0;
+    --board-cell: #EAE4D5;
+    --board-cell-track: #FFFDF5;
 
-    --radius: 12px;
+    --radius: 14px;
 
-    --shadow-md: 0 4px 16px rgba(0,0,0,0.4);
-    --shadow-lg: 0 20px 50px rgba(0,0,0,0.55);
+    --shadow-md: 0 8px 24px rgba(0,0,0,0.24);
+    --shadow-lg: 0 24px 64px rgba(0,0,0,0.42);
 
     --nav-height: 56px;
 }

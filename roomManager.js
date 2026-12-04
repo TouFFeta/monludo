@@ -26,10 +26,8 @@ const { createInitialState } = require("./shared/state.js");
    }
    ============================================================ */
 
-/* Mêmes couleurs, dans le même ordre que côté client (PLAYER_ORDER
-   dans script.js). Les garder alignées évite des surprises quand
-   les deux seront reliés. */
-const COLOR_ORDER = ["red", "green", "blue", "yellow"];
+/* Les deux premières couleurs sont opposées, comme dans le mode local 1v1. */
+const COLOR_ORDER = ["red", "blue", "green", "yellow"];
 
 const MAX_PLAYERS_PER_ROOM = 4;
 
@@ -182,7 +180,7 @@ function creerGestionnaireDeRooms() {
         if (room.hostClientId !== clientId) return fail(ERRORS.NOT_ROOM_HOST);
         if (room.gameState) return fail(ERRORS.GAME_ALREADY_STARTED);
 
-        const state = createInitialState();
+        const state = createInitialState(room.players.map(player => player.color));
         room.gameState = state;
         room.status = "playing";
         return { ok: true, room: room, state: state, player: room.players.find(p => p.clientId === clientId) };

@@ -226,7 +226,11 @@ function partieActive(id) { return id === partieId; }
 /* stateFromPosition, createTokens, createInitialState
     → voir shared/state.js */
 
-function currentPlayerColor() { return PLAYER_ORDER[gameState.currentPlayerIndex]; }
+function turnOrderForState(state) {
+    return state && Array.isArray(state.activePlayers) ? state.activePlayers : PLAYER_ORDER;
+}
+
+function currentPlayerColor() { return turnOrderForState(gameState)[gameState.currentPlayerIndex]; }
 
 /* tokensOf, getToken : voir shared/rules.js (via wrappers locaux en haut). */
 
@@ -1090,8 +1094,9 @@ function resultatRollValide(result) {
     }
 
     const state = result.state;
+    const turnOrder = turnOrderForState(state);
     return Number.isInteger(state.currentPlayerIndex)
-        && PLAYER_ORDER[state.currentPlayerIndex] !== undefined
+        && turnOrder[state.currentPlayerIndex] !== undefined
         && Array.isArray(state.tokens)
         && (state.diceValue === null
             || (Number.isInteger(state.diceValue) && state.diceValue >= 1 && state.diceValue <= 6))
@@ -1128,7 +1133,7 @@ function resultatMoveValide(result, color, tokenIndex, tokenId, fromPosition, ta
         || state.diceValue !== null || state.diceRolled !== false
         || !Array.isArray(state.legalMoves) || state.legalMoves.length !== 0
         || !Number.isInteger(state.currentPlayerIndex)
-        || PLAYER_ORDER[state.currentPlayerIndex] === undefined
+        || turnOrderForState(state)[state.currentPlayerIndex] === undefined
         || (state.winner !== null && state.winner !== color)) {
         return false;
     }
@@ -1151,6 +1156,7 @@ function resultatMoveValide(result, color, tokenIndex, tokenId, fromPosition, ta
         return state.winner === color && bonusEvents.length === 0 && turnEvents.length === 0;
     }
     if (state.winner !== null) return false;
+    const turnOrder = turnOrderForState(state);
     if (bonusEvents.length === 1) {
         return turnEvents.length === 0
             && bonusEvents[0].color === color
@@ -1158,13 +1164,13 @@ function resultatMoveValide(result, color, tokenIndex, tokenId, fromPosition, ta
             && typeof bonusEvents[0].reasons.six === "boolean"
             && typeof bonusEvents[0].reasons.capture === "boolean"
             && typeof bonusEvents[0].reasons.arrival === "boolean"
-            && state.currentPlayerIndex === PLAYER_ORDER.indexOf(color);
+            && state.currentPlayerIndex === turnOrder.indexOf(color);
     }
     return bonusEvents.length === 0
         && turnEvents.length === 1
         && turnEvents[0].from === color
-        && turnEvents[0].to === PLAYER_ORDER[state.currentPlayerIndex]
-        && state.currentPlayerIndex === (PLAYER_ORDER.indexOf(color) + 1) % PLAYER_ORDER.length;
+        && turnEvents[0].to === turnOrder[state.currentPlayerIndex]
+        && state.currentPlayerIndex === (turnOrder.indexOf(color) + 1) % turnOrder.length;
 }
 
 function restaurerInterfaceApresErreurMove(

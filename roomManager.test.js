@@ -44,22 +44,22 @@ testCase("deux rooms créées à la suite ont des identifiants différents", () 
     assert.notStrictEqual(a, b);
 });
 
-testCase("joinRoom attribue la couleur suivante disponible", () => {
+testCase("joinRoom attribue au second joueur une couleur opposée à celle de l'hôte", () => {
     const gm = creerGestionnaireDeRooms();
     const room = gm.createRoom("host", "Hôte").room;
     const r2 = gm.joinRoom(room.roomId, "c2", "Bob");
     assert.strictEqual(r2.ok, true);
-    assert.strictEqual(r2.player.color, "green");
+    assert.strictEqual(r2.player.color, "blue");
 });
 
-testCase("les 4 couleurs se remplissent dans l'ordre red/green/blue/yellow", () => {
+testCase("les 4 couleurs se remplissent avec deux couleurs opposées en premier", () => {
     const gm = creerGestionnaireDeRooms();
     const room = gm.createRoom("h", "H").room;
     const couleurs = [room.players[0].color];
     ["p2", "p3", "p4"].forEach((id, i) => {
         couleurs.push(gm.joinRoom(room.roomId, id, "J" + i).player.color);
     });
-    assert.deepStrictEqual(couleurs, COLOR_ORDER);
+    assert.deepStrictEqual(couleurs, ["red", "blue", "green", "yellow"]);
 });
 
 testCase("un 5e joueur ne peut pas rejoindre une room pleine", () => {
@@ -109,10 +109,10 @@ testCase("markDisconnected garde le joueur dans la room (pas de suppression)", (
 testCase("un joueur déconnecté libère sa couleur pour un nouveau venu", () => {
     const gm = creerGestionnaireDeRooms();
     const room = gm.createRoom("h", "H").room;   /* rouge */
-    gm.joinRoom(room.roomId, "bob", "Bob");       /* vert  */
+    gm.joinRoom(room.roomId, "bob", "Bob");       /* bleu  */
     gm.markDisconnected(room.roomId, "bob");
     const r = gm.joinRoom(room.roomId, "carla", "Carla");
-    assert.strictEqual(r.player.color, "green");
+    assert.strictEqual(r.player.color, "blue");
 });
 
 testCase("reconnectPlayer restaure la connexion avec un nouveau socketId", () => {
@@ -158,6 +158,7 @@ testCase("startGame démarre correctement une room avec 2 joueurs", () => {
     assert.strictEqual(room.status, "playing");
     assert.ok(room.gameState);
     assert.strictEqual(r.state.currentPlayerIndex, 0);
+    assert.deepStrictEqual(r.state.activePlayers, ["red", "blue"]);
 });
 
 testCase("startGame accepte aussi 3 joueurs", () => {
@@ -169,6 +170,7 @@ testCase("startGame accepte aussi 3 joueurs", () => {
     assert.strictEqual(r.ok, true);
     assert.strictEqual(room.players.length, 3);
     assert.strictEqual(room.status, "playing");
+    assert.deepStrictEqual(r.state.activePlayers, ["red", "blue", "green"]);
 });
 
 testCase("startGame accepte aussi 4 joueurs", () => {
@@ -179,6 +181,7 @@ testCase("startGame accepte aussi 4 joueurs", () => {
     assert.strictEqual(r.ok, true);
     assert.strictEqual(room.players.length, 4);
     assert.strictEqual(room.status, "playing");
+    assert.deepStrictEqual(r.state.activePlayers, COLOR_ORDER);
 });
 
 testCase("startGame refuse une room avec un seul joueur", () => {
@@ -221,9 +224,9 @@ testCase("startGame attribue les couleurs correctes aux joueurs de la salle", ()
     const p2 = gm.joinRoom(room.roomId, "p2", "J2").player;
     const p3 = gm.joinRoom(room.roomId, "p3", "J3").player;
     const p4 = gm.joinRoom(room.roomId, "p4", "J4").player;
-    assert.deepStrictEqual(room.players.map(p => p.color), ["red", "green", "blue", "yellow"]);
-    assert.strictEqual(p2.color, "green");
-    assert.strictEqual(p3.color, "blue");
+    assert.deepStrictEqual(room.players.map(p => p.color), ["red", "blue", "green", "yellow"]);
+    assert.strictEqual(p2.color, "blue");
+    assert.strictEqual(p3.color, "green");
     assert.strictEqual(p4.color, "yellow");
 });
 
@@ -241,6 +244,67 @@ testCase("startGame construit bien l'état initial partagé", () => {
     assert.strictEqual(r.state.winner, expected.winner);
     assert.strictEqual(r.state.tokens[0].color, "red");
     assert.strictEqual(r.state.tokens[4].color, "green");
+});
+
+testCase("une room à 2 joueurs passe directement du rouge au bleu sans tour vide", () => {
+    const gm = creerGestionnaireDeRooms();
+    const room = gm.createRoom("host", "Alice").room;
+    gm.joinRoom(room.roomId, "p2", "Bob");
+    gm.startGame(room.roomId, "host");
+    setTokenPosition(room.gameState.tokens.find(token => token.id === "red-0"), 0);
+
+    const firstRoll = handleGameRollRequest({
+        gestionnaireRooms: gm,
+        roomId: room.roomId,
+        clientId: "host",
+        randomIntFn: () => 1
+    });
+    assert.strictEqual(firstRoll.ok, true);
+    assert.strictEqual(firstRoll.state.diceRolled, true);
+
+    const firstMove = handleGameMoveRequest({
+        gestionnaireRooms: gm,
+        roomId: room.roomId,
+        clientId: "host",
+        tokenIndex: 0,
+        targetPosition: 1
+    });
+    assert.strictEqual(firstMove.ok, true);
+    assert.strictEqual(firstMove.state.currentPlayerIndex, 1);
+    assert.strictEqual(firstMove.state.activePlayers[firstMove.state.currentPlayerIndex], "blue");
+
+    const secondTurn = handleGameRollRequest({
+        gestionnaireRooms: gm,
+        roomId: room.roomId,
+        clientId: "p2",
+        randomIntFn: () => 1
+    });
+    assert.strictEqual(secondTurn.ok, true);
+    assert.strictEqual(secondTurn.state.currentPlayerIndex, 0);
+    assert.strictEqual(secondTurn.state.activePlayers[secondTurn.state.currentPlayerIndex], "red");
+});
+
+testCase("une room à 3 joueurs ne passe jamais sur la couleur jaune absente", () => {
+    const gm = creerGestionnaireDeRooms();
+    const room = gm.createRoom("host", "Alice").room;
+    gm.joinRoom(room.roomId, "p2", "Bob");
+    gm.joinRoom(room.roomId, "p3", "Cara");
+    gm.startGame(room.roomId, "host");
+
+    ["host", "p2", "p3"].forEach((clientId, index) => {
+        const result = handleGameRollRequest({
+            gestionnaireRooms: gm,
+            roomId: room.roomId,
+            clientId,
+            randomIntFn: () => 1
+        });
+        assert.strictEqual(result.ok, true);
+        assert.strictEqual(result.state.currentPlayerIndex, (index + 1) % 3);
+        assert.notStrictEqual(
+            result.state.activePlayers[result.state.currentPlayerIndex],
+            "yellow"
+        );
+    });
 });
 
 testCase("startGame conserve cet état comme état officiel de la room", () => {
@@ -910,7 +974,7 @@ testCase("7.5 déconnexion en cours de partie marque le joueur déconnecté et d
     assert.strictEqual(res.player.socketId, null);
     assert.strictEqual(roomEvents.length, 1);
     assert.strictEqual(roomEvents[0].event, "PLAYER_DISCONNECTED");
-    assert.strictEqual(roomEvents[0].payload.player.color, "green");
+    assert.strictEqual(roomEvents[0].payload.player.color, "blue");
     assert.strictEqual(roomEvents[0].payload.player.name, "Bob");
     assert.strictEqual(roomEvents[0].payload.player.connected, false);
     assert.strictEqual("clientId" in roomEvents[0].payload.player, false);

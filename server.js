@@ -45,6 +45,10 @@ function defaultRandomInt(min, max) {
     return crypto.randomInt(min, max);
 }
 
+function getActivePlayerOrder(state) {
+    return Array.isArray(state.activePlayers) ? state.activePlayers : PLAYER_ORDER;
+}
+
 function sanitizeRoomForBroadcast(room) {
     return {
         roomId: room.roomId,
@@ -112,14 +116,15 @@ function handleGameRollRequest({
     if (room.status !== "playing") return { ok: false, error: "GAME_NOT_STARTED" };
     if (!room.gameState || typeof room.gameState !== "object") return { ok: false, error: "INVALID_GAME_STATE" };
     if (room.gameState.winner) return { ok: false, error: "GAME_FINISHED" };
+    const activePlayers = getActivePlayerOrder(room.gameState);
     if (!Number.isInteger(room.gameState.currentPlayerIndex)
-        || PLAYER_ORDER[room.gameState.currentPlayerIndex] === undefined) {
+        || activePlayers[room.gameState.currentPlayerIndex] === undefined) {
         return { ok: false, error: "INVALID_GAME_STATE" };
     }
     if (roomLocks.has(roomId)) return { ok: false, error: "ROLL_IN_PROGRESS" };
     if (!player.connected) return { ok: false, error: "PLAYER_DISCONNECTED" };
 
-    const activeColor = PLAYER_ORDER[room.gameState.currentPlayerIndex];
+    const activeColor = activePlayers[room.gameState.currentPlayerIndex];
     if (player.color !== activeColor) {
         return { ok: false, error: "NOT_ACTIVE_PLAYER" };
     }
@@ -175,14 +180,15 @@ function handleGameMoveRequest({
     if (room.status !== "playing") return { ok: false, error: "GAME_NOT_STARTED" };
     if (!room.gameState || typeof room.gameState !== "object") return { ok: false, error: "INVALID_GAME_STATE" };
     if (room.gameState.winner) return { ok: false, error: "GAME_FINISHED" };
+    const activePlayers = getActivePlayerOrder(room.gameState);
     if (!Number.isInteger(room.gameState.currentPlayerIndex)
-        || PLAYER_ORDER[room.gameState.currentPlayerIndex] === undefined) {
+        || activePlayers[room.gameState.currentPlayerIndex] === undefined) {
         return { ok: false, error: "INVALID_GAME_STATE" };
     }
     if (roomLocks.has(roomId)) return { ok: false, error: "MOVE_IN_PROGRESS" };
     if (!player.connected) return { ok: false, error: "PLAYER_DISCONNECTED" };
 
-    const activeColor = PLAYER_ORDER[room.gameState.currentPlayerIndex];
+    const activeColor = activePlayers[room.gameState.currentPlayerIndex];
     if (player.color !== activeColor) {
         return { ok: false, error: "NOT_ACTIVE_PLAYER" };
     }

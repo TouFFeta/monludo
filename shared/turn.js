@@ -53,8 +53,11 @@
        ============================================================ */
 
     function avancerJoueur(state) {
+        const playerOrder = Array.isArray(state.activePlayers) && state.activePlayers.length > 0
+            ? state.activePlayers
+            : PLAYER_ORDER;
         state.currentPlayerIndex =
-            (state.currentPlayerIndex + 1) % PLAYER_ORDER.length;
+            (state.currentPlayerIndex + 1) % playerOrder.length;
         state.diceValue        = null;
         state.diceRolled       = false;
         state.legalMoves       = [];

@@ -103,8 +103,9 @@
 	   comme verrous UI côté client, mais font partie du même objet).
 	   ============================================================ */
 
-	function createInitialState() {
+	function createInitialState(activePlayers) {
 		return {
+			activePlayers: Array.isArray(activePlayers) ? activePlayers.slice() : PLAYER_ORDER.slice(),
 			currentPlayerIndex: 0,
 			diceValue: null,
 			diceRolled: false,

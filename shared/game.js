@@ -58,12 +58,23 @@
         return { ok: false, state: state, error: error };
     }
 
-    function turnChangedEvent(fromIndex, toIndex) {
+    function turnChangedEvent(fromIndex, toIndex, playerOrder = PLAYER_ORDER) {
         return {
             type: "TURN_CHANGED",
-            from: PLAYER_ORDER[fromIndex],
-            to: PLAYER_ORDER[toIndex]
+            from: playerOrder[fromIndex],
+            to: playerOrder[toIndex]
         };
+    }
+
+    function activePlayerOrder(state) {
+        if (state.activePlayers === undefined) return PLAYER_ORDER;
+        if (!Array.isArray(state.activePlayers) || state.activePlayers.length === 0) return null;
+        const seen = new Set();
+        for (const color of state.activePlayers) {
+            if (!PLAYER_ORDER.includes(color) || seen.has(color)) return null;
+            seen.add(color);
+        }
+        return state.activePlayers;
     }
 
     function tokenIsValid(token) {
@@ -97,17 +108,17 @@
     }
 
     function stateIsValid(state) {
-        return !!state
-            && typeof state === "object"
-            && !Array.isArray(state)
-            && Array.isArray(state.tokens)
-            && tokensAreValid(state.tokens)
-            && (state.legalMoves === undefined || Array.isArray(state.legalMoves))
-            && (state.history === undefined || Array.isArray(state.history))
+        if (!state || typeof state !== "object" || Array.isArray(state)
+            || !Array.isArray(state.tokens)
+            || !tokensAreValid(state.tokens)
+            || (state.legalMoves !== undefined && !Array.isArray(state.legalMoves))
+            || (state.history !== undefined && !Array.isArray(state.history))
+            || !Number.isInteger(state.consecutiveSixes)
+            || state.consecutiveSixes < 0) return false;
+        const playerOrder = activePlayerOrder(state);
+        return !!playerOrder
             && Number.isInteger(state.currentPlayerIndex)
-            && PLAYER_ORDER[state.currentPlayerIndex] !== undefined
-            && Number.isInteger(state.consecutiveSixes)
-            && state.consecutiveSixes >= 0;
+            && playerOrder[state.currentPlayerIndex] !== undefined;
     }
 
     function appliquerAction(state, action) {
@@ -123,8 +134,9 @@
             return failed(state, "INVALID_PLAYER");
         }
 
+        const playerOrder = activePlayerOrder(state);
         const activeIndex = state.currentPlayerIndex;
-        const activeColor = PLAYER_ORDER[activeIndex];
+        const activeColor = playerOrder[activeIndex];
         if (action.playerColor !== activeColor) {
             return failed(state, "NOT_ACTIVE_PLAYER");
         }
@@ -148,7 +160,7 @@
                 declencherTroisSix(nextState);
                 avancerJoueur(nextState);
                 events.push({ type: "THIRD_SIX" });
-                events.push(turnChangedEvent(activeIndex, nextState.currentPlayerIndex));
+                events.push(turnChangedEvent(activeIndex, nextState.currentPlayerIndex, playerOrder));
                 return { ok: true, state: nextState, events: events };
             }
 
@@ -164,7 +176,7 @@
                     events.push({ type: "TURN_RETAINED", color: activeColor });
                 } else {
                     avancerJoueur(nextState);
-                    events.push(turnChangedEvent(activeIndex, nextState.currentPlayerIndex));
+                    events.push(turnChangedEvent(activeIndex, nextState.currentPlayerIndex, playerOrder));
                 }
                 return { ok: true, state: nextState, events: events };
             }
@@ -268,7 +280,7 @@
             });
         } else {
             avancerJoueur(nextState);
-            events.push(turnChangedEvent(activeIndex, nextState.currentPlayerIndex));
+            events.push(turnChangedEvent(activeIndex, nextState.currentPlayerIndex, playerOrder));
         }
 
         return { ok: true, state: nextState, events: events };
