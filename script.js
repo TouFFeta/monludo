@@ -2764,6 +2764,7 @@ function ouvrirLobbyEnLigne() {
 
 function fermerLobbyEnLigne() {
     if (!onlineLobbyModal) return;
+    if (openOnlineLobbyBtn) openOnlineLobbyBtn.focus();
     onlineLobbyModal.hidden = true;
     onlineLobbyModal.setAttribute("aria-hidden", "true");
 }

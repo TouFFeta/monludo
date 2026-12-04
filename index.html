@@ -3,20 +3,27 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="LUDO — Une nouvelle façon de jouer au Ludo en ligne.">
+    <meta name="description" content="LudoLine — retrouve tes amis pour une partie festive de Ludo, en local ou en ligne.">
     <meta name="theme-color" content="#07150f">
-    <title>LUDO — Le Ludo, autrement.</title>
+    <title>LudoLine — Le Ludo, édition Noël</title>
     <link rel="stylesheet" href="style.css?v=6">
-    <link rel="stylesheet" href="style-fix.css?v=2">
+    <link rel="stylesheet" href="style-fix.css?v=3">
 </head>
 <body>
+
+<div class="snowfall" aria-hidden="true">
+    <span>❄</span><span>❄</span><span>❄</span><span>❄</span>
+    <span>❄</span><span>❄</span><span>❄</span><span>❄</span>
+    <span>❄</span><span>❄</span><span>❄</span><span>❄</span>
+    <span>❄</span><span>❄</span><span>❄</span><span>❄</span>
+</div>
 
 <header class="navbar">
     <div class="navbar-inner">
         <button class="brand" id="brandHome" aria-label="Accueil">
             <span class="brand-icon">L</span>
             <span class="brand-text">LUDO</span>
-            <span class="seasonal-edition"><span aria-hidden="true">❄</span><span class="seasonal-edition-label">Édition Noël</span></span>
+            <span class="seasonal-edition" aria-label="Édition Noël"><span aria-hidden="true">❄</span><span class="seasonal-edition-label">Édition Noël</span></span>
         </button>
 
         <nav class="main-nav">
@@ -46,21 +53,21 @@
 <section id="homeScreen" class="screen active-screen">
     <div class="hero">
         <div class="hero-content">
-            <div class="eyebrow"><span class="status-dot"></span>L'expérience Ludo nouvelle génération</div>
-            <h1>Le Ludo,<br><span>autrement.</span></h1>
-            <p class="hero-description">Une expérience simple, rapide et compétitive. Joue au Ludo directement depuis ton navigateur.</p>
+            <div class="eyebrow"><span class="status-dot"></span>Édition Noël · Saison des champions</div>
+            <h1>Le Ludo,<br><span>version Noël.</span></h1>
+            <p class="hero-description">Retrouve tes amis autour du plateau, lance les dés et fais briller tes couleurs. La partie commence ici.</p>
             <div class="hero-actions">
                 <button class="primary-button large" id="playNowButton">
                     <span>Jouer maintenant</span><span class="button-arrow">→</span>
                 </button>
             </div>
             <div class="hero-features">
-                <div class="mini-feature"><span class="feature-icon">⚡</span><div><strong>Rapide</strong><small>Directement en ligne</small></div></div>
-                <div class="mini-feature"><span class="feature-icon">♟</span><div><strong>Compétitif</strong><small>Classement à venir</small></div></div>
+                <div class="mini-feature"><span class="feature-icon">✦</span><div><strong>Du jeu, du vrai</strong><small>Des règles partagées</small></div></div>
+                <div class="mini-feature"><span class="feature-icon">❄</span><div><strong>Joue ensemble</strong><small>Local ou en ligne</small></div></div>
             </div>
         </div>
         <div class="hero-board-container">
-            <div class="floating-card card-top"><span class="floating-dot green"></span>Partie locale</div>
+            <div class="floating-card card-top"><span class="floating-dot green"></span>La table est prête</div>
             <div class="mini-board">
                 <div class="mini-home red-home"></div>
                 <div class="mini-home green-home"></div>
@@ -77,7 +84,7 @@
                 <div class="mini-token token-yellow"></div>
                 <div class="mini-token token-blue"></div>
             </div>
-            <div class="floating-card card-bottom"><span class="floating-dot green"></span>4 couleurs · 4 joueurs</div>
+            <div class="floating-card card-bottom"><span class="floating-dot green"></span>4 couleurs · 1 victoire</div>
         </div>
     </div>
 
@@ -125,13 +132,13 @@
     <section class="future-section">
         <div class="future-content">
             <span class="section-label">PROCHAINEMENT</span>
-            <h2>Une plateforme qui va<br>évoluer avec ses joueurs.</h2>
-            <p>Profils, classement Elo, statistiques et multijoueur seront ajoutés progressivement.</p>
+            <h2>La fête ne fait que commencer.</h2>
+            <p>Profils, classement Elo et statistiques viendront enrichir les prochaines saisons.</p>
         </div>
         <div class="future-list">
             <div class="future-item"><span>01</span><div><strong>Profils joueurs</strong><small>Identité et historique</small></div></div>
             <div class="future-item"><span>02</span><div><strong>Classement Elo</strong><small>Parties classées</small></div></div>
-            <div class="future-item"><span>03</span><div><strong>Multijoueur</strong><small>Joue en ligne</small></div></div>
+            <div class="future-item"><span>03</span><div><strong>Défis de saison</strong><small>Événements et récompenses</small></div></div>
         </div>
     </section>
 </section>
