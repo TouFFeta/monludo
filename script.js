@@ -749,19 +749,21 @@ function playFlip(previousRects, duration) {
         const dy = before.top  - after.top;
         if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
 
-        element.style.transition = "none";
-        element.style.transform  = "translate(" + dx + "px, " + dy + "px)";
-        moved.push(element);
+        moved.push({ element, dx, dy });
     });
 
     if (moved.length === 0) return false;
 
-    void ludoBoard.offsetWidth;   /* force le navigateur à prendre en compte l'état de départ */
-
-    moved.forEach(element => {
-        element.style.transition = "transform " + duration + "ms cubic-bezier(0.32, 1.12, 0.42, 1)";
-        element.style.transform  = "translate(0px, 0px)";
+    moved.forEach(({ element, dx, dy }) => {
         element.classList.add("is-sliding");
+        const animation = element.animate(
+            [
+                { transform: "translate(" + dx + "px, " + dy + "px)" },
+                { transform: "translate(0px, 0px)" }
+            ],
+            { duration, easing: "cubic-bezier(0.32, 1.12, 0.42, 1)" }
+        );
+        animation.onfinish = () => element.classList.remove("is-sliding");
     });
     return true;
 }
@@ -1468,7 +1470,7 @@ function showHomeScreen() {
     if (gameScreen) gameScreen.classList.remove("active-screen");
     if (homeScreen) homeScreen.classList.add("active-screen");
     setActiveNav("navHome");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: "instant" });
 }
 
 function showGameScreen(modeId) {
@@ -1486,7 +1488,7 @@ function showGameScreen(modeId) {
         if (restartButton) restartButton.hidden = true;
         if (newGameButton) newGameButton.hidden = true;
     }
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: "instant" });
 }
 
 function comingSoon(label) { showToast(label + " — bientôt disponible."); }
