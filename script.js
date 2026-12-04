@@ -81,7 +81,6 @@ function getRingOccupants(ringIndex)    { return Rules.getRingOccupants(gameStat
 function getBlockAtRingIndex(ringIndex) { return Rules.getBlockAtRingIndex(gameState, ringIndex); }
 function tailleDePontSurPosition(c, p)  { return Rules.tailleDePontSurPosition(gameState, c, p); }
 function pathIsBlocked(c, from, to)     { return Rules.pathIsBlocked(gameState, c, from, to); }
-function analyserCaseArrivee(c, t)      { return Rules.analyserCaseArrivee(gameState, c, t); }
 function isLegalMove(c, idx, dv)        { return Rules.isLegalMove(gameState, c, idx, dv); }
 function getLegalMoves(c, dv)           { return Rules.getLegalMoves(gameState, c, dv); }
 function verifierVictoire(color)        { return Rules.verifierVictoire(gameState, color); }
@@ -121,13 +120,16 @@ function chooseBotMove(color, diceValue, level) {
 }
 
 /* ============================================================
-   MOTEUR DE COUP (module partagé)
+   LOGIQUE DE TOUR (module partagé)
    ------------------------------------------------------------
-   shared/move.js est chargé APRÈS bot.js (voir index.html).
-   Il expose appliquerCoup(), utilisée par deplacerPion().
+   shared/game.js orchestre les transitions de tour via
+   shared/turn.js ; lancerDe conserve l'animation côté client.
    ============================================================ */
 
-const { appliquerCoup } = window.LudoMove;
+const {
+    raisonsDepuisResult,
+    choisirTexteBonus
+} = window.LudoTurn;
 
 
 /* ============================================================
@@ -248,31 +250,6 @@ function currentPlayerColor() { return PLAYER_ORDER[gameState.currentPlayerIndex
 
 
 /* ============================================================
-   6. CASE PROTÉGÉE ET CAPTURE
-   ------------------------------------------------------------
-   Le moteur analyse TOUJOURS la case d'arrivée avant de décider
-   d'une capture. Sur une case protégée : aucune capture, aucun
-   retour en base, aucune animation de capture.
-   ============================================================ */
-
-/* Exécute la capture UNIQUEMENT si la case n'est pas protégée.
-   Renvoie { captures: [...], captureBloqueeParProtection: bool }. */
-function resoudreCapture(color, targetPosition) {
-    const analyse = analyserCaseArrivee(color, targetPosition);   // lecture pure
-
-    if (analyse.adversaires.length === 0) {
-        return { captures: [], captureBloqueeParProtection: false, analyse };
-    }
-    if (analyse.estProtegee) {
-        return { captures: [], captureBloqueeParProtection: true, analyse };
-    }
-
-    analyse.adversaires.forEach(victim => setTokenPosition(victim, -1));  // MUTATION
-    return { captures: analyse.adversaires, captureBloqueeParProtection: false, analyse };
-}
-
-
-/* ============================================================
    7. VICTOIRE
    ============================================================ */
 
@@ -283,6 +260,7 @@ function resoudreCapture(color, targetPosition) {
    ============================================================ */
 
 let toastTimer;
+let winnerOverlayTimer = null;
 function showToast(message) {
     if (!toast) return;
     toast.textContent = message;
@@ -356,19 +334,27 @@ function renderHistory() {
 function updatePlayerPanel() {
     const color  = currentPlayerColor();
     const player = PLAYERS[color];
-
-    const cestUnBot = estBot(color);
+    const enLigne = !estPartieLocale();
+    const cestUnBot = !enLigne && estBot(color);
+    const activeOnline = enLigne ? onlineSession.players.find(p => p.color === color) : null;
+    const activeName = activeOnline ? activeOnline.name : nomComplet(color);
 
     if (turnColorIndicator) turnColorIndicator.className = "turn-color-indicator " + color;
     if (playerAvatar) {
         playerAvatar.className = "player-avatar " + color + (cestUnBot ? " bot" : "");
         playerAvatar.textContent = cestUnBot ? "🤖" : player.letter;
     }
-    if (playerInfoStrong) playerInfoStrong.textContent = nomComplet(color);
+    if (playerInfoStrong) playerInfoStrong.textContent = activeName;
     if (playerInfoSmall) {
-        playerInfoSmall.textContent = gameState.winner
-            ? "Partie terminée"
-            : (cestUnBot ? "Tour du bot" : "À toi de jouer");
+        if (gameState.winner) {
+            playerInfoSmall.textContent = "Partie terminée";
+        } else if (enLigne) {
+            playerInfoSmall.textContent = (color === onlineSession.myColor)
+                ? "À toi de jouer"
+                : ("Tour de " + activeName);
+        } else {
+            playerInfoSmall.textContent = cestUnBot ? "Tour du bot" : "À toi de jouer";
+        }
     }
 
     playerRows.forEach(row => {
@@ -380,17 +366,28 @@ function updatePlayerPanel() {
         const nameElement  = row.querySelector(".player-name");
         const stateElement = row.querySelector(".player-state");
         const dotElement   = row.querySelector(".player-color");
+        const onlineP      = enLigne ? onlineSession.players.find(p => p.color === rowColor) : null;
 
         /* Une seule source de vérité : PLAYERS[rowColor] + les sièges du mode. */
         if (nameElement) {
-            nameElement.innerHTML = nomComplet(rowColor)
-                + (estBot(rowColor) ? ' <span class="bot-tag">BOT</span>' : '');
+            if (enLigne) {
+                const label = onlineP ? onlineP.name : PLAYERS[rowColor].name;
+                const moiTag = rowColor === onlineSession.myColor ? ' <span class="bot-tag">TOI</span>' : '';
+                const offTag = (onlineP && !onlineP.connected) ? ' <span class="bot-tag">HORS LIGNE</span>' : '';
+                nameElement.innerHTML = escapeHtml(label) + moiTag + offTag;
+            } else {
+                nameElement.innerHTML = nomComplet(rowColor)
+                    + (estBot(rowColor) ? ' <span class="bot-tag">BOT</span>' : '');
+            }
         }
         if (dotElement)  dotElement.className = "player-color " + rowColor;
         if (stateElement) {
             const arrived = nombreArrives(rowColor);
             if (gameState.winner === rowColor)  stateElement.textContent = "Gagnant";
-            else if (rowColor === color)        stateElement.textContent = arrived + "/4 · Ton tour";
+            else if (rowColor === color) {
+                stateElement.textContent = arrived + "/4 · "
+                    + (enLigne && rowColor !== onlineSession.myColor ? "Tour actif" : "Ton tour");
+            }
             else                                stateElement.textContent = arrived + "/4";
         }
     });
@@ -405,6 +402,29 @@ function updateActionPanel() {
     if (gameState.winner) {
         diceButton.disabled = true;
         diceButtonLabel.textContent = "PARTIE TERMINÉE";
+        return;
+    }
+
+    if (!estPartieLocale()) {
+        const cestMonTour = color === onlineSession.myColor;
+        diceButton.disabled = !cestMonTour
+            || gameState.isRolling || gameState.isAnimatingMove || gameState.diceRolled;
+        if (!cestMonTour) {
+            diceButtonLabel.textContent = "TOUR ADVERSE";
+            if (!gameState.isRolling && !gameState.isAnimatingMove) {
+                const activeOnline = onlineSession.players.find(p => p.color === color);
+                setGameMessage("En attente de " + (activeOnline ? activeOnline.name : nomComplet(color)) + "…");
+            }
+            return;
+        }
+        diceButtonLabel.textContent = gameState.diceRolled ? "CHOISIR UN PION" : "LANCER LE DÉ";
+        if (gameState.diceRolled) {
+            const count = gameState.legalMoves.length;
+            if (count === 1)    setGameMessage("Choisis le pion mis en évidence.");
+            else if (count > 1) setGameMessage("Choisis un pion à déplacer.");
+        } else if (!gameState.isRolling && !gameState.isAnimatingMove) {
+            setGameMessage("C'est ton tour ! Lance le dé.");
+        }
         return;
     }
 
@@ -766,6 +786,7 @@ function updateLegalMoveHighlights() {
     if (!gameState.diceRolled || gameState.winner) return;
 
     const color = currentPlayerColor();
+    if (!estPartieLocale() && color !== onlineSession.myColor) return;
     gameState.legalMoves.forEach(move => {
         const element = ludoBoard.querySelector(
             '.game-token[data-color="' + color + '"][data-token-index="' + move.tokenIndex + '"]'
@@ -777,6 +798,29 @@ function updateLegalMoveHighlights() {
 function handleTokenSelection(color, tokenIndex) {
     if (!gameState || gameState.winner) return;
     if (gameState.isRolling || gameState.isAnimatingMove || gameState.isBotThinking) return;
+
+    if (!estPartieLocale()) {
+        if (color !== onlineSession.myColor) {
+            showToast("Ce pion ne t'appartient pas.");
+            return;
+        }
+        if (currentPlayerColor() !== onlineSession.myColor) {
+            showToast("Ce n'est pas ton tour.");
+            return;
+        }
+        if (!gameState.diceRolled) {
+            showToast("Lance d'abord le dé.");
+            return;
+        }
+        const move = gameState.legalMoves.find(m => m.tokenIndex === tokenIndex);
+        if (!move) {
+            showToast("Ce pion ne peut pas être déplacé avec ce résultat.");
+            return;
+        }
+        animateTokenBody(color, tokenIndex, "picked", 220);
+        envoyerMoveEnLigne(tokenIndex, move.to);
+        return;
+    }
 
     if (estBot(currentPlayerColor())) {
         showToast("Le bot est en train de jouer.");
@@ -850,18 +894,17 @@ async function animateTokenMovement(token, fromPosition, toPosition, idPartie) {
 
 async function deplacerPion(color, tokenIndex, targetPosition) {
     if (!gameState || gameState.winner) return;
+    if (gameState.isRolling || gameState.isAnimatingMove || !gameState.diceRolled) return;
 
     const token = getToken(color, tokenIndex);
     if (!token) return;
-
-    /* Dernière validation avant toute animation (garde UI). */
-    if (!isLegalMove(color, tokenIndex, gameState.diceValue)) return;
 
     /* Toute la suite appartient à CETTE partie et à aucune autre. */
     const idPartie = partieId;
     const fromPosition = token.position;
     const diceValue    = gameState.diceValue;
-    const rolledSix    = gameState.lastRollWasSix;
+    const previousLegalMoves = gameState.legalMoves.slice();
+    const moteurMove = window.LudoGame && window.LudoGame.appliquerAction;
 
     gameState.isAnimatingMove = true;
     gameState.legalMoves = [];
@@ -869,98 +912,111 @@ async function deplacerPion(color, tokenIndex, targetPosition) {
     updateActionPanel();
     updateLegalMoveHighlights();
 
+    let result;
+    try {
+        if (typeof moteurMove !== "function") {
+            throw new Error("MOTEUR_MOVE_INDISPONIBLE");
+        }
+        result = moteurMove.call(window.LudoGame, gameState, {
+            type: "MOVE",
+            playerColor: color,
+            tokenIndex: tokenIndex,
+            targetPosition: targetPosition
+        });
+    } catch (error) {
+        restaurerInterfaceApresErreurMove(
+            token, fromPosition, previousLegalMoves, idPartie,
+            "Erreur du moteur : le déplacement n'a pas pu être traité.",
+            error
+        );
+        return false;
+    }
+
+    if (!resultatMoveValide(result, color, tokenIndex, token.id, fromPosition, targetPosition)) {
+        restaurerInterfaceApresErreurMove(
+            token, fromPosition, previousLegalMoves, idPartie,
+            result && result.ok === false
+                ? "Erreur du moteur : le déplacement a été refusé."
+                : "Erreur du moteur : le résultat du déplacement est invalide.",
+            result
+        );
+        return false;
+    }
+
     /* --- Animation du déplacement (mute token.position case par case) --- */
     await animateTokenMovement(token, fromPosition, targetPosition, idPartie);
-    if (!partieActive(idPartie)) return;
+    if (!partieActive(idPartie)) return false;
+
+    /* Les positions intermédiaires servent uniquement à l'animation. */
+    setTokenPosition(token, fromPosition);
+    synchroniserEtatDepuisMoteur(result.state);
+
+    const events = result.events;
+    const moveEvent = events.find(event => event.type === "MOVE_APPLIED");
+    const captureEvent = events.find(event => event.type === "CAPTURE");
+    const captureBlocked = events.some(event => event.type === "CAPTURE_BLOCKED");
+    const arrivalEvent = events.some(event => event.type === "TOKEN_ARRIVED");
+    const victoryEvent = events.some(event => event.type === "VICTORY");
+    const bonusEvent = events.find(event => event.type === "BONUS");
+
+    gameState.isAnimatingMove = true;
 
     /* --- Historique du déplacement --- */
-    if (fromPosition === -1) {
+    if (moveEvent.fromPosition === -1) {
         addHistoryEntry(color, "<strong>" + nomCourt(color) + "</strong> sort un pion");
-    } else if (targetPosition === FINISH_POSITION) {
+    } else if (moveEvent.targetPosition === FINISH_POSITION) {
         addHistoryEntry(color, "<strong>" + nomCourt(color) + "</strong> amène un pion à l'arrivée");
     } else {
         addHistoryEntry(color, "<strong>" + nomCourt(color) + "</strong> avance de " + diceValue);
     }
-
-    /* --- Application logique du coup (source de vérité unique) ---
-       L'animation a déjà placé le token à targetPosition. On le
-       repositionne temporairement à fromPosition (sans render, donc
-       sans impact visuel) pour qu'appliquerCoup() valide et rejoue
-       la mutation complète : déplacement, captures, arrivée, victoire. */
-    setTokenPosition(token, fromPosition);
-
-    const result = appliquerCoup(
-        gameState, color, tokenIndex, targetPosition, diceValue, rolledSix
-    );
-
-    if (!result.ok) {
-        /* Défensif : ne devrait jamais arriver — on a pré-validé. */
-        console.error("LUDO — appliquerCoup a refusé un coup pré-validé :", result);
-        gameState.isAnimatingMove = false;
-        gameState.diceRolled = false;
-        gameState.diceValue  = null;
-        renderTokens();
-        return;
-    }
+    renderTokens();
 
     /* --- 5. Capture : retour visuel des victimes --- */
-    if (result.captureBlocked) {
+    if (captureBlocked) {
         addHistoryEntry(color,
             "<strong>" + nomCourt(color) + "</strong> tente une capture sur case protégée");
         showToast("Case protégée : capture impossible.");
         animateTokenBody(color, tokenIndex, "shielded", 500);
         await sleep(420);
-        if (!partieActive(idPartie)) return;
+        if (!partieActive(idPartie)) return false;
     }
 
-    if (result.captures.length > 0) {
+    if (captureEvent) {
         animateTokenBody(color, tokenIndex, "hit", 300);
         const before = captureTokenRects();
         renderTokens();
         playFlip(before, CAPTURE_RETURN_MS);
-        result.captures.forEach(victim => {
+        captureEvent.tokens.forEach(victim => {
             animateTokenBody(victim.color, victim.tokenIndex, "captured", CAPTURE_RETURN_MS);
             addHistoryEntry(color, "<strong>" + nomCourt(color) + "</strong> capture un pion "
                 + PLAYERS[victim.color].shortName.toLowerCase());
         });
-        showToast(nomComplet(color) + " capture " + result.captures.length + " pion(s) !");
+        showToast(nomComplet(color) + " capture " + captureEvent.tokens.length + " pion(s) !");
         await sleep(CAPTURE_RETURN_MS);
-        if (!partieActive(idPartie)) return;
+        if (!partieActive(idPartie)) return false;
     }
 
     /* --- 6. Arrivée du pion --- */
-    if (result.arrived) {
+    if (arrivalEvent) {
         animateTokenBody(color, tokenIndex, "arrived", ARRIVAL_MS);
         await sleep(ARRIVAL_MS);
-        if (!partieActive(idPartie)) return;
+        if (!partieActive(idPartie)) return false;
     }
 
     gameState.isAnimatingMove = false;
-    gameState.diceRolled = false;
-    gameState.diceValue  = null;
-    gameState.legalMoves = [];
-
     renderTokens();
 
     /* --- Victoire --- */
-    if (result.victory) {
+    if (victoryEvent) {
         terminerPartie(color);
-        return;
+        return true;
     }
 
     /* --- 7. Bonus de tour, dans l'ordre --- */
-    const raisons = [];
-    if (result.reasons.six)     raisons.push("6");
-    if (result.reasons.capture) raisons.push("capture");
-    if (result.reasons.arrival) raisons.push("arrivée");
+    if (bonusEvent) {
+        const raisons = raisonsDepuisResult({ reasons: bonusEvent.reasons });
 
-    /* --- 8. Tour suivant --- */
-    if (raisons.length > 0) {
-        gameState.lastRollWasSix = false;
-
-        let texte = "Encore un tour !";
-        if (raisons.indexOf("arrivée") !== -1) texte = "Pion arrivé — encore un tour !";
-        else if (raisons.indexOf("capture") !== -1) texte = "Capture — encore un tour !";
+        const texte = choisirTexteBonus(raisons);
 
         addHistoryEntry(color,
             "<strong>" + nomCourt(color) + "</strong> gagne un tour supplémentaire");
@@ -970,14 +1026,18 @@ async function deplacerPion(color, tokenIndex, targetPosition) {
         setGameMessage(nomComplet(color) + " rejoue.");
         showBonusBadge(texte);
         planifierTourBot();
-        return;
+        return true;
     }
 
-    passerAuJoueurSuivant();
+    hideBonusBadge();
+    updatePlayerPanel();
+    updateActionPanel();
+    planifierTourBot();
+    return true;
 }
 
 function terminerPartie(color) {
-    gameState.winner = color;
+    if (gameState.winner !== color) gameState.winner = color;
     annulerBot();
     enregistrerResultatClasse(color);
     if (diceButton) diceButton.disabled = true;
@@ -993,24 +1053,150 @@ function terminerPartie(color) {
 
 
 /* ============================================================
-   16. TOURS
+   16. SYNCHRONISATION DU MOTEUR
    ============================================================ */
 
-function passerAuJoueurSuivant() {
-    gameState.currentPlayerIndex = (gameState.currentPlayerIndex + 1) % PLAYER_ORDER.length;
-    gameState.diceValue        = null;
-    gameState.diceRolled       = false;
-    gameState.legalMoves       = [];
-    gameState.lastRollWasSix   = false;
-    gameState.consecutiveSixes = 0;
+function synchroniserEtatDepuisMoteur(nextState) {
+    if (!gameState || !nextState || typeof nextState !== "object") return;
 
-    hideBonusBadge();
+    const preserved = {
+        isRolling: gameState.isRolling,
+        isAnimatingMove: gameState.isAnimatingMove,
+        isBotThinking: gameState.isBotThinking,
+        history: gameState.history
+    };
+
+    Object.keys(nextState).forEach(function (key) {
+        if (key === "isRolling" || key === "isAnimatingMove" || key === "isBotThinking") return;
+        gameState[key] = nextState[key];
+    });
+
+    if (Array.isArray(nextState.history)) {
+        gameState.history = nextState.history;
+    } else if (Array.isArray(preserved.history) && preserved.history.length > 0) {
+        gameState.history = preserved.history;
+    }
+
+    gameState.isRolling = preserved.isRolling;
+    gameState.isAnimatingMove = preserved.isAnimatingMove;
+    gameState.isBotThinking = preserved.isBotThinking;
+}
+
+function resultatRollValide(result) {
+    if (!result || result.ok !== true || !result.state || typeof result.state !== "object"
+        || !Array.isArray(result.events)
+        || !result.events.every(event => event && typeof event.type === "string")) {
+        return false;
+    }
+
+    const state = result.state;
+    return Number.isInteger(state.currentPlayerIndex)
+        && PLAYER_ORDER[state.currentPlayerIndex] !== undefined
+        && Array.isArray(state.tokens)
+        && (state.diceValue === null
+            || (Number.isInteger(state.diceValue) && state.diceValue >= 1 && state.diceValue <= 6))
+        && typeof state.diceRolled === "boolean"
+        && Number.isInteger(state.consecutiveSixes)
+        && state.consecutiveSixes >= 0
+        && typeof state.lastRollWasSix === "boolean"
+        && Array.isArray(state.legalMoves)
+        && (state.winner === null || PLAYER_ORDER.includes(state.winner));
+}
+
+function resultatMoveValide(result, color, tokenIndex, tokenId, fromPosition, targetPosition) {
+    if (!result || result.ok !== true || !result.state || typeof result.state !== "object"
+        || !Array.isArray(result.events)
+        || !result.events.every(event => event && typeof event.type === "string")) {
+        return false;
+    }
+
+    const state = result.state;
+    const moveEvents = result.events.filter(event => event.type === "MOVE_APPLIED");
+    const victory = result.events.some(event => event.type === "VICTORY");
+    const bonusEvents = result.events.filter(event => event.type === "BONUS");
+    const turnEvents = result.events.filter(event => event.type === "TURN_CHANGED");
+    const moveEvent = moveEvents[0];
+
+    if (moveEvents.length !== 1 || !moveEvent
+        || moveEvent.color !== color
+        || moveEvent.tokenIndex !== tokenIndex
+        || moveEvent.tokenId !== tokenId
+        || moveEvent.fromPosition !== fromPosition
+        || moveEvent.targetPosition !== targetPosition
+        || !Array.isArray(state.tokens)
+        || !state.tokens.some(token => token.id === tokenId && token.position === targetPosition)
+        || state.diceValue !== null || state.diceRolled !== false
+        || !Array.isArray(state.legalMoves) || state.legalMoves.length !== 0
+        || !Number.isInteger(state.currentPlayerIndex)
+        || PLAYER_ORDER[state.currentPlayerIndex] === undefined
+        || (state.winner !== null && state.winner !== color)) {
+        return false;
+    }
+
+    const captureEvents = result.events.filter(event => event.type === "CAPTURE");
+    if (captureEvents.length > 1) return false;
+    if (captureEvents.length === 1) {
+        const capturedTokens = captureEvents[0].tokens;
+        if (captureEvents[0].byColor !== color || !Array.isArray(capturedTokens)
+            || !capturedTokens.every(token =>
+                token && typeof token.color === "string" && Number.isInteger(token.tokenIndex)
+                && state.tokens.some(candidate => candidate.id === token.tokenId
+                    && candidate.color === token.color && candidate.tokenIndex === token.tokenIndex
+                    && candidate.position === -1))) {
+            return false;
+        }
+    }
+
+    if (victory) {
+        return state.winner === color && bonusEvents.length === 0 && turnEvents.length === 0;
+    }
+    if (state.winner !== null) return false;
+    if (bonusEvents.length === 1) {
+        return turnEvents.length === 0
+            && bonusEvents[0].color === color
+            && bonusEvents[0].reasons
+            && typeof bonusEvents[0].reasons.six === "boolean"
+            && typeof bonusEvents[0].reasons.capture === "boolean"
+            && typeof bonusEvents[0].reasons.arrival === "boolean"
+            && state.currentPlayerIndex === PLAYER_ORDER.indexOf(color);
+    }
+    return bonusEvents.length === 0
+        && turnEvents.length === 1
+        && turnEvents[0].from === color
+        && turnEvents[0].to === PLAYER_ORDER[state.currentPlayerIndex]
+        && state.currentPlayerIndex === (PLAYER_ORDER.indexOf(color) + 1) % PLAYER_ORDER.length;
+}
+
+function restaurerInterfaceApresErreurMove(
+    token, fromPosition, previousLegalMoves, idPartie, message, error
+) {
+    if (!partieActive(idPartie) || !gameState) return;
+
+    setTokenPosition(token, fromPosition);
+    gameState.isAnimatingMove = false;
+    gameState.legalMoves = previousLegalMoves;
+    console.error("LUDO — action MOVE impossible :", error);
+    renderTokens();
     updatePlayerPanel();
     updateActionPanel();
-    renderTokens();
+    updateLegalMoveHighlights();
+    setGameMessage(message);
+    showToast(message);
+}
 
-    /* Si le nouveau joueur est un bot, il prend la main tout seul. */
-    planifierTourBot();
+function restaurerInterfaceApresErreurRoll(message, previousDiceFace, previousResult) {
+    if (gameState) gameState.isRolling = false;
+    if (diceCube) {
+        diceCube.classList.remove("rolling", "settled");
+        if (Number.isInteger(previousDiceFace) && previousDiceFace >= 1 && previousDiceFace <= 6) {
+            setDiceFace(previousDiceFace);
+        }
+    }
+    if (lastResultValue) lastResultValue.textContent = previousResult;
+    if (diceButton) diceButton.removeAttribute("aria-busy");
+    updateActionPanel();
+    setGameMessage(message);
+    showToast(message);
 }
 
 
@@ -1049,12 +1235,32 @@ async function lancerDe(lancePourLeBot) {
     if (!gameState) return;
     if (gameState.isRolling || gameState.isAnimatingMove || gameState.diceRolled || gameState.winner) return;
 
+    if (!estPartieLocale()) {
+        if (lancePourLeBot === true) return;
+        if (currentPlayerColor() !== onlineSession.myColor) {
+            showToast("Ce n'est pas ton tour.");
+            return;
+        }
+        envoyerRollEnLigne();
+        return;
+    }
+
     const color    = currentPlayerColor();
     const idPartie = partieId;
 
     /* Un humain ne lance jamais le dé d'un bot, et inversement. */
     if (estBot(color) && lancePourLeBot !== true) return;
     if (!estBot(color) && lancePourLeBot === true) return;
+
+    const moteurRoll = window.LudoGame && window.LudoGame.appliquerAction;
+    const previousDiceFace = diceCube ? Number(diceCube.dataset.value) : null;
+    const previousResult = lastResultValue ? lastResultValue.textContent : "—";
+    if (typeof moteurRoll !== "function") {
+        const message = "Erreur du moteur : le lancer n'a pas pu être traité.";
+        console.error("LUDO — moteur ROLL indisponible.");
+        restaurerInterfaceApresErreurRoll(message, previousDiceFace, previousResult);
+        return;
+    }
 
     /* === 1. TIRAGE UNIQUE — c'est LA valeur du moteur. === */
     const value = Math.floor(Math.random() * 6) + 1;
@@ -1092,52 +1298,62 @@ async function lancerDe(lancePourLeBot) {
         void diceCube.offsetWidth;
         diceCube.classList.add("settled");
     }
+    let result;
+    try {
+        result = moteurRoll.call(window.LudoGame, gameState, {
+            type: "ROLL",
+            playerColor: color,
+            diceValue: value
+        });
+    } catch (error) {
+        const message = "Erreur du moteur : le lancer n'a pas pu être traité.";
+        console.error("LUDO — exception pendant l'action ROLL :", error);
+        restaurerInterfaceApresErreurRoll(message, previousDiceFace, previousResult);
+        return;
+    }
+
+    if (!resultatRollValide(result)) {
+        const message = result && result.ok === false
+            ? "Erreur du moteur : le lancer a été refusé."
+            : "Erreur du moteur : le résultat du lancer est invalide.";
+        console.error("LUDO — résultat ROLL rejeté ou invalide :", result);
+        restaurerInterfaceApresErreurRoll(message, previousDiceFace, previousResult);
+        return;
+    }
+
+    synchroniserEtatDepuisMoteur(result.state);
+    gameState.isRolling = false;
     if (lastResultValue) lastResultValue.textContent = value;
     if (diceButton) diceButton.removeAttribute("aria-busy");
-
-    gameState.isRolling = false;
-    gameState.consecutiveSixes = (value === 6) ? gameState.consecutiveSixes + 1 : 0;
-
     addHistoryEntry(color, "<strong>" + nomCourt(color) + "</strong> obtient un " + value);
+    renderTokens();
+    updatePlayerPanel();
 
-    /* === 4. Trois 6 d'affilée : le TOUR passe au joueur suivant.
-           Aucun pion retiré, aucun coup annulé, aucune défaite. === */
-    if (RULES.TROIS_6_TOUR_PERDU && gameState.consecutiveSixes >= 3) {
-        gameState.diceValue  = null;
-        gameState.diceRolled = false;
+    const events = result.events;
+
+    if (events.some(entry => entry.type === "THIRD_SIX")) {
         addHistoryEntry(color,
             "<strong>" + nomCourt(color) + "</strong> : troisième 6, le tour passe");
         showToast("Trois 6 d'affilée : le tour passe (aucun pion perdu).");
         setGameMessage("Trois 6 d'affilée : ce lancer est perdu, la partie continue normalement.");
+        updateActionPanel();
         await sleep(1000);
         if (!partieActive(idPartie)) return;
-        passerAuJoueurSuivant();
+        planifierTourBot();
         return;
     }
 
-    /* === 5. Coups légaux calculés à partir de la valeur du moteur. === */
-    gameState.diceValue      = value;
-    gameState.diceRolled     = true;
-    gameState.lastRollWasSix = (value === 6);
-    gameState.legalMoves     = getLegalMoves(color, value);
-
-    renderTokens();
-    updatePlayerPanel();
-
-    if (gameState.legalMoves.length === 0) {
+    if (events.some(entry => entry.type === "NO_LEGAL_MOVE")) {
         addHistoryEntry(color, "Aucun déplacement possible");
         setGameMessage("Aucun déplacement possible avec un " + value + ".");
-        gameState.diceRolled = false;
-        gameState.diceValue  = null;
+        updateActionPanel();
         await sleep(800);
         if (!partieActive(idPartie)) return;
 
-        if (RULES.GARDER_LA_MAIN_SI_6_SANS_COUP && value === 6) {
-            gameState.lastRollWasSix = false;
-            updateActionPanel();
+        if (events.some(entry => entry.type === "TURN_RETAINED")) {
             setGameMessage(nomComplet(color) + " relance le dé.");
         } else {
-            passerAuJoueurSuivant();
+            planifierTourBot();
         }
         return;
     }
@@ -1150,6 +1366,7 @@ async function lancerDe(lancePourLeBot) {
             ? "Tu as fait 6 : choisis un pion (sortie ou déplacement)."
             : "Tu as fait " + value + " : choisis un pion.");
     }
+
 }
 
 
@@ -1159,18 +1376,29 @@ async function lancerDe(lancePourLeBot) {
 
 function showWinnerOverlay(color) {
     if (!winnerOverlay) return;
+    clearTimeout(winnerOverlayTimer);
+    winnerOverlayTimer = null;
+    const idPartie = partieId;
     if (winnerName) winnerName.textContent = nomComplet(color);
     if (winnerColorDot) winnerColorDot.className = "winner-color-dot " + color;
     winnerOverlay.hidden = false;
     winnerOverlay.setAttribute("aria-hidden", "false");
-    requestAnimationFrame(function () { winnerOverlay.classList.add("show"); });
+    requestAnimationFrame(function () {
+        if (partieActive(idPartie)) winnerOverlay.classList.add("show");
+    });
 }
 
 function hideWinnerOverlay() {
     if (!winnerOverlay) return;
+    clearTimeout(winnerOverlayTimer);
+    winnerOverlayTimer = null;
     winnerOverlay.classList.remove("show");
     winnerOverlay.setAttribute("aria-hidden", "true");
-    setTimeout(function () { winnerOverlay.hidden = true; }, 300);
+    const idPartie = partieId;
+    winnerOverlayTimer = setTimeout(function () {
+        winnerOverlayTimer = null;
+        if (partieActive(idPartie)) winnerOverlay.hidden = true;
+    }, 300);
 }
 
 
@@ -1241,8 +1469,17 @@ function showGameScreen(modeId) {
     if (homeScreen) homeScreen.classList.remove("active-screen");
     if (gameScreen) gameScreen.classList.add("active-screen");
     setActiveNav("navPlay");
-    if (typeof modeId === "string" && GAME_MODES[modeId]) appliquerMode(modeId);
-    recommencerPartie();
+    if (modeId !== "online") {
+        MATCH_CONFIG.gameMode = "local";
+        if (restartButton) restartButton.hidden = false;
+        if (newGameButton) newGameButton.hidden = false;
+        if (typeof modeId === "string" && GAME_MODES[modeId]) appliquerMode(modeId);
+        recommencerPartie();
+    } else {
+        MATCH_CONFIG.gameMode = "online";
+        if (restartButton) restartButton.hidden = true;
+        if (newGameButton) newGameButton.hidden = true;
+    }
     window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -1254,10 +1491,22 @@ function comingSoon(label) { showToast(label + " — bientôt disponible."); }
    ============================================================ */
 
 if (playNowButton)    playNowButton.addEventListener("click", function () { showGameScreen("solo"); });
-if (backHomeButton)   backHomeButton.addEventListener("click", showHomeScreen);
-if (brandHome)        brandHome.addEventListener("click", showHomeScreen);
-if (navHome)          navHome.addEventListener("click", showHomeScreen);
-if (navPlay)          navPlay.addEventListener("click", function () { showGameScreen(); });
+if (backHomeButton)   backHomeButton.addEventListener("click", function () {
+    if (!estPartieLocale()) quitterPartieEnLigne();
+    else showHomeScreen();
+});
+if (brandHome)        brandHome.addEventListener("click", function () {
+    if (!estPartieLocale()) quitterPartieEnLigne();
+    else showHomeScreen();
+});
+if (navHome)          navHome.addEventListener("click", function () {
+    if (!estPartieLocale()) quitterPartieEnLigne();
+    else showHomeScreen();
+});
+if (navPlay)          navPlay.addEventListener("click", function () {
+    if (!estPartieLocale()) showGameScreen("online");
+    else showGameScreen();
+});
 if (navRanking)       navRanking.addEventListener("click", () => comingSoon("Le classement"));
 if (navEvents)        navEvents.addEventListener("click", () => comingSoon("Les événements"));
 if (navShop)          navShop.addEventListener("click", () => comingSoon("La boutique"));
@@ -1276,12 +1525,20 @@ botLevelButtons.forEach(button => button.addEventListener("click", function () {
 }));
 
 if (diceButton)        diceButton.addEventListener("click", lancerDe);
-if (restartButton)     restartButton.addEventListener("click", recommencerPartie);
-if (newGameButton)     newGameButton.addEventListener("click", recommencerPartie);
-if (playAgainButton)   playAgainButton.addEventListener("click", recommencerPartie);
+if (restartButton)     restartButton.addEventListener("click", function () { if (estPartieLocale()) recommencerPartie(); });
+if (newGameButton)     newGameButton.addEventListener("click", function () { if (estPartieLocale()) recommencerPartie(); });
+if (playAgainButton)   playAgainButton.addEventListener("click", function () {
+    if (!estPartieLocale()) {
+        hideWinnerOverlay();
+        quitterPartieEnLigne();
+        return;
+    }
+    recommencerPartie();
+});
 if (backToHomeFromWin) backToHomeFromWin.addEventListener("click", function () {
     hideWinnerOverlay();
-    showHomeScreen();
+    if (!estPartieLocale()) quitterPartieEnLigne();
+    else showHomeScreen();
 });
 
 if (soundButton)    soundButton.addEventListener("click", () => comingSoon("Le son"));
@@ -1552,6 +1809,7 @@ function annulerBot() {
 }
 
 function planifierTourBot(delai) {
+    if (!estPartieLocale()) return;
     if (botTimer) clearTimeout(botTimer);
     botTimer = setTimeout(verifierTourBot,
         typeof delai === "number" ? delai : BOT_DELAI_REPLANIFICATION);
@@ -1598,6 +1856,7 @@ async function executeBotTurn(color) {
 
     botEnCours = true;
     gameState.isBotThinking = true;
+    let replanifier = true;
 
     try {
         /* --- 1. Le bot prend le dé --- */
@@ -1635,27 +1894,30 @@ async function executeBotTurn(color) {
         await sleep(220);
         if (!cestToujoursSonTour(color, seq)) return;
 
-        await deplacerPion(color, move.tokenIndex, move.to);
+        const moveApplied = await deplacerPion(color, move.tokenIndex, move.to);
+        if (!moveApplied) replanifier = false;
     } catch (error) {
         console.error("LUDO — erreur pendant le tour du bot :", error);
     } finally {
-        botEnCours = false;
-        if (gameState) gameState.isBotThinking = false;
+        if (seq === botSequence) {
+            botEnCours = false;
+            if (gameState) gameState.isBotThinking = false;
 
-        /* On ne retire le voyant que si le tour ne revient pas à un bot. */
-        if (turnCard && (!gameState || gameState.winner || !estBot(currentPlayerColor()))) {
-            turnCard.classList.remove("bot-turn");
+            /* On ne retire le voyant que si le tour ne revient pas à un bot. */
+            if (turnCard && (!gameState || gameState.winner || !estBot(currentPlayerColor()))) {
+                turnCard.classList.remove("bot-turn");
+            }
+
+            /* CAPITAL : le verrou vient d'être relâché, il faut redonner
+               la main à l'interface, sinon le bouton du dé reste grisé
+               pour le joueur humain qui suit. */
+            if (gameState && !gameState.winner) {
+                updatePlayerPanel();
+                updateActionPanel();
+            }
+
+            if (replanifier && gameState && !gameState.winner) planifierTourBot();
         }
-
-        /* CAPITAL : le verrou vient d'être relâché, il faut redonner
-           la main à l'interface, sinon le bouton du dé reste grisé
-           pour le joueur humain qui suit. */
-        if (gameState && !gameState.winner) {
-            updatePlayerPanel();
-            updateActionPanel();
-        }
-
-        if (seq === botSequence && gameState && !gameState.winner) planifierTourBot();
     }
 }
 
@@ -1858,6 +2120,26 @@ function assertRule(condition, message) {
 function runEngineTests() {
     const saved = gameState;
     const results = [];
+    function appliquerMoveMoteur(state, color, tokenIndex, diceValue, targetPosition) {
+        state.currentPlayerIndex = PLAYER_ORDER.indexOf(color);
+        state.diceValue = diceValue;
+        state.diceRolled = true;
+        state.lastRollWasSix = diceValue === 6;
+        return window.LudoGame.appliquerAction(state, {
+            type: "MOVE",
+            playerColor: color,
+            tokenIndex: tokenIndex,
+            targetPosition: targetPosition
+        });
+    }
+    function appliquerRollMoteur(state, color, diceValue) {
+        state.currentPlayerIndex = PLAYER_ORDER.indexOf(color);
+        return window.LudoGame.appliquerAction(state, {
+            type: "ROLL",
+            playerColor: color,
+            diceValue: diceValue
+        });
+    }
     try {
         /* --- Géométrie --- */
         assertRule(RING.length === 52, "le parcours commun doit contenir 52 cases");
@@ -1946,24 +2228,37 @@ function runEngineTests() {
         setTokenPosition(getToken("green", 0), 44);   /* green 44 → ring 5 (non protégée) */
         assertRule(getRingIndex("green", 44) === getRingIndex("red", 5), "les deux pions visent la même case");
         assertRule(!isSafeRingIndex(getRingIndex("red", 5)), "la case témoin doit être normale");
-        const capture = resoudreCapture("red", 5);
-        assertRule(capture.captures.length === 1 && capture.captures[0].color === "green",
-            "la bonne victime est capturée");
-        assertRule(capture.captureBloqueeParProtection === false, "aucune protection sur une case normale");
-        assertRule(getToken("green", 0).position === -1, "le pion capturé retourne en base");
-        assertRule(getToken("green", 0).state === TOKEN_STATE.BASE, "l'état du pion capturé est BASE");
-        results.push("Capture sur case normale : bonne cible, retour dans SA base");
+        const capture = appliquerMoveMoteur(gameState, "red", 0, 1, 5);
+        assertRule(capture.ok, "déplacement de capture refusé");
+        assertRule(capture.events.some(event => event.type === "CAPTURE"
+                && event.tokens.some(token => token.tokenId === "green-0")),
+            "la bonne victime doit être annoncée");
+        assertRule(capture.state.tokens.find(t => t.id === "red-0").position === 5,
+            "l'attaquant doit atteindre la case cible");
+        assertRule(capture.state.tokens.find(t => t.id === "green-0").position === -1,
+            "le pion capturé retourne en base");
+        assertRule(capture.state.tokens.find(t => t.id === "green-0").state === TOKEN_STATE.BASE,
+            "l'état du pion capturé est BASE");
+        assertRule(capture.events.some(event => event.type === "BONUS" && event.reasons.capture),
+            "la capture doit produire son bonus");
+        results.push("Capture sur case normale : transition moteur, bonne cible, retour en base et bonus");
 
         /* --- Capture IMPOSSIBLE sur case étoilée --- */
         gameState = createInitialState();
         const starRing = STAR_RING_INDEXES[0];                        /* ring 8 */
         setTokenPosition(getToken("red", 0), 8);                      /* red 8 → ring 8 */
         const greenOnStar = (starRing - PLAYERS.green.offset + RING.length) % RING.length;
-        setTokenPosition(getToken("green", 0), greenOnStar);
-        const surEtoile = resoudreCapture("green", greenOnStar);
-        assertRule(surEtoile.captures.length === 0, "aucune capture sur une case étoilée");
-        assertRule(surEtoile.captureBloqueeParProtection === true, "la protection doit être signalée");
-        assertRule(getToken("red", 0).position === 8, "le pion protégé ne bouge pas");
+        setTokenPosition(getToken("green", 0), greenOnStar - 1);
+        const surEtoile = appliquerMoveMoteur(gameState, "green", 0, 1, greenOnStar);
+        assertRule(surEtoile.ok, "déplacement sur l'étoile refusé");
+        assertRule(surEtoile.events.some(event => event.type === "CAPTURE_BLOCKED"),
+            "la protection doit être signalée");
+        assertRule(!surEtoile.events.some(event => event.type === "CAPTURE"),
+            "aucune capture sur une case étoilée");
+        assertRule(surEtoile.state.tokens.find(t => t.id === "green-0").position === greenOnStar,
+            "l'attaquant doit atteindre l'étoile");
+        assertRule(surEtoile.state.tokens.find(t => t.id === "red-0").position === 8,
+            "le pion protégé ne bouge pas");
         results.push("Case étoilée : capture impossible, le pion reste en place");
 
         /* --- Capture IMPOSSIBLE sur une case de DÉPART colorée --- */
@@ -1972,12 +2267,17 @@ function runEngineTests() {
             const blueStart = PLAYERS.blue.offset;                    /* ring 26 = [8,13] */
             setTokenPosition(getToken("blue", 0), 0);                 /* bleu sur SON départ */
             const greenOnBlueStart = (blueStart - PLAYERS.green.offset + RING.length) % RING.length;
-            setTokenPosition(getToken("green", 0), greenOnBlueStart);
-            const surDepart = resoudreCapture("green", greenOnBlueStart);
-            assertRule(surDepart.captureBloqueeParProtection === true,
+            setTokenPosition(getToken("green", 0), greenOnBlueStart - 1);
+            const surDepart = appliquerMoveMoteur(gameState, "green", 0, 1, greenOnBlueStart);
+            assertRule(surDepart.ok, "déplacement sur le départ protégé refusé");
+            assertRule(surDepart.events.some(event => event.type === "CAPTURE_BLOCKED"),
                 "la case de départ bleue doit être protégée");
-            assertRule(surDepart.captures.length === 0, "aucune capture sur une case de départ");
-            assertRule(getToken("blue", 0).position === 0, "le pion bleu reste sur sa case de départ");
+            assertRule(!surDepart.events.some(event => event.type === "CAPTURE"),
+                "aucune capture sur une case de départ");
+            assertRule(surDepart.state.tokens.find(t => t.id === "green-0").position === greenOnBlueStart,
+                "l'attaquant doit atteindre le départ bleu");
+            assertRule(surDepart.state.tokens.find(t => t.id === "blue-0").position === 0,
+                "le pion bleu reste sur sa case de départ");
             results.push("Case de départ colorée : capture impossible (bug de la capture corrigé)");
         }
 
@@ -1991,43 +2291,39 @@ function runEngineTests() {
 
         /* ============================================================
            ÉTAPE 4 — TESTS DE SÉCURISATION DES RÈGLES
-           Aucun test ne touche au moteur : ils constatent, documentent
-           et verrouillent le comportement actuel.
+           Les transitions de coup et de tour passent par le moteur
+           partagé ; les vérifications ciblées des helpers de règles
+           restent des tests directs.
            ============================================================ */
 
         /* ---------- 1. TROIS 6 CONSÉCUTIFS ---------- */
         gameState = createInitialState();
+        setTokenPosition(getToken("red", 0), 12);
         const joueurDepart3Six = gameState.currentPlayerIndex;
         const positionsDepart3Six = gameState.tokens.map(t => ({
             id: t.id, pos: t.position, state: t.state
         }));
-
-        gameState.consecutiveSixes = 1;
-        assertRule(gameState.consecutiveSixes === 1, "après 1 six, compteur = 1");
-        assertRule(gameState.currentPlayerIndex === joueurDepart3Six, "après 1 six, même joueur");
-
         gameState.consecutiveSixes = 2;
-        assertRule(gameState.consecutiveSixes === 2, "après 2 six, compteur = 2");
-        assertRule(gameState.currentPlayerIndex === joueurDepart3Six, "après 2 six, même joueur");
 
-        gameState.consecutiveSixes = 3;
-        gameState.diceValue  = 6;
-        gameState.diceRolled = true;
-        if (RULES.TROIS_6_TOUR_PERDU && gameState.consecutiveSixes >= 3) {
-            gameState.diceValue  = null;
-            gameState.diceRolled = false;
-            passerAuJoueurSuivant();
-            annulerBot();   /* coupe tout timer qu'aurait pu créer planifierTourBot */
-        }
-        assertRule(gameState.currentPlayerIndex !== joueurDepart3Six, "3 six → le tour passe");
-        assertRule(gameState.consecutiveSixes === 0, "consecutiveSixes remis à 0");
-        gameState.tokens.forEach(t => {
+        const troisSix = appliquerRollMoteur(gameState, "red", 6);
+        assertRule(troisSix.ok, "le lancer du troisième 6 doit être accepté");
+        assertRule(troisSix.events.some(event => event.type === "THIRD_SIX"),
+            "l'événement THIRD_SIX doit être émis");
+        assertRule(troisSix.events.some(event => event.type === "TURN_CHANGED"
+                && event.from === "red" && event.to === "green"),
+            "le passage de rouge à vert doit être signalé");
+        assertRule(troisSix.state.currentPlayerIndex !== joueurDepart3Six,
+            "3 six → le tour passe");
+        assertRule(troisSix.state.diceValue === null && troisSix.state.diceRolled === false,
+            "le dé doit être remis à zéro");
+        assertRule(troisSix.state.consecutiveSixes === 0, "consecutiveSixes remis à 0");
+        troisSix.state.tokens.forEach(t => {
             const avant = positionsDepart3Six.find(p => p.id === t.id);
             assertRule(t.position === avant.pos, "pion " + t.id + " : position inchangée après 3 six");
             assertRule(t.state === avant.state, "pion " + t.id + " : état inchangé après 3 six");
         });
-        assertRule(gameState.winner === null, "aucune défaite après trois 6");
-        results.push("Trois 6 : tour passé, aucun pion perdu, aucune défaite");
+        assertRule(troisSix.state.winner === null, "aucune défaite après trois 6");
+        results.push("Trois 6 : action ROLL, événement et transition de tour, aucun pion perdu");
 
         /* ---------- 2 + 3 + 4. CASES PROTÉGÉES : toutes paires × 8 cases ---------- */
         const PAIRES_COULEURS = [];
@@ -2038,19 +2334,67 @@ function runEngineTests() {
             PAIRES_COULEURS.forEach(function (paire) {
                 const attaquant = paire[0];
                 const defenseur = paire[1];
+                const contexte = "ring " + ringIndex + " (" + attaquant + "/" + defenseur + ")";
+                function verifierPrecondition(condition, message) {
+                    assertRule(condition, contexte + " : précondition — " + message);
+                }
                 gameState = createInitialState();
                 const posDefenseur = (ringIndex - PLAYERS[defenseur].offset + RING.length) % RING.length;
                 const posAttaquant = (ringIndex - PLAYERS[attaquant].offset + RING.length) % RING.length;
+                const posDepart = posAttaquant === 0 ? -1 : posAttaquant - 1;
+                const de = posAttaquant === 0 ? 6 : 1;
                 setTokenPosition(getToken(defenseur, 0), posDefenseur);
-                setTokenPosition(getToken(attaquant, 0), posAttaquant);
+                setTokenPosition(getToken(attaquant, 0), posDepart);
 
-                const capture = resoudreCapture(attaquant, posAttaquant);
-                assertRule(capture.captures.length === 0,
-                    attaquant + " ne doit PAS capturer " + defenseur + " sur ring " + ringIndex);
-                assertRule(capture.captureBloqueeParProtection === true,
-                    "ring " + ringIndex + " doit être détectée protégée pour " + attaquant);
-                assertRule(getToken(defenseur, 0).position === posDefenseur,
-                    "pion " + defenseur + " intact sur ring " + ringIndex);
+                const defenseurSurCase = getToken(defenseur, 0);
+                const attaquantAvantCoup = getToken(attaquant, 0);
+                const occupantsAvantCoup = getRingOccupants(ringIndex);
+                verifierPrecondition(attaquant !== defenseur,
+                    "les couleurs de l'attaquant et du défenseur doivent différer");
+                verifierPrecondition(
+                    getRingIndex(defenseur, defenseurSurCase.position) === ringIndex,
+                    "le défenseur doit être sur l'index commun protégé attendu"
+                );
+                verifierPrecondition(
+                    getRingIndex(attaquant, posAttaquant) === ringIndex,
+                    "la destination de l'attaquant doit être le même index commun protégé"
+                );
+                verifierPrecondition(
+                    isSafeRingIndex(ringIndex),
+                    "l'index commun attendu doit être protégé"
+                );
+                verifierPrecondition(
+                    occupantsAvantCoup.some(token =>
+                        token.id === defenseurSurCase.id && token.color === defenseur
+                    ),
+                    "le défenseur doit être présent dans les occupants transmis au moteur"
+                );
+                verifierPrecondition(
+                    attaquantAvantCoup.position === posDepart
+                        && ((posAttaquant === 0 && posDepart === -1 && de === 6)
+                            || (posAttaquant > 0 && de === 1
+                                && posAttaquant === posDepart + de)),
+                    "la destination doit être une sortie légale de base ou un déplacement d'un pas"
+                );
+                verifierPrecondition(
+                    getTargetPosition(posDepart, de) === posAttaquant
+                        && isLegalMove(attaquant, 0, de),
+                    "le coup préparé doit être légal selon les règles partagées"
+                );
+
+                const capture = appliquerMoveMoteur(
+                    gameState, attaquant, 0, de, posAttaquant
+                );
+                assertRule(capture.ok,
+                    contexte + " : l'attaquant doit pouvoir atteindre la destination");
+                assertRule(capture.events.some(event => event.type === "CAPTURE_BLOCKED"),
+                    contexte + " : l'arrivée doit émettre CAPTURE_BLOCKED");
+                assertRule(!capture.events.some(event => event.type === "CAPTURE"),
+                    contexte + " : aucun événement CAPTURE n'est attendu");
+                assertRule(capture.state.tokens.find(t => t.id === attaquant + "-0").position === posAttaquant,
+                    contexte + " : l'attaquant doit atteindre sa destination");
+                assertRule(capture.state.tokens.find(t => t.id === defenseur + "-0").position === posDefenseur,
+                    contexte + " : le défenseur doit rester intact sur la case protégée");
             });
         });
         results.push("8 cases protégées × 12 paires ordonnées = 96 cas : aucune capture");
@@ -2058,28 +2402,43 @@ function runEngineTests() {
         /* ---------- 5. CAPTURE NORMALE ---------- */
         gameState = createInitialState();
         setTokenPosition(getToken("red", 0), 18);  /* ring 18 */
-        setTokenPosition(getToken("green", 0), 5); /* green 5 → ring 18 */
+        setTokenPosition(getToken("green", 0), 4);
         assertRule(getRingIndex("green", 5) === 18, "case témoin = ring 18");
         assertRule(!isSafeRingIndex(18), "ring 18 non protégée");
-        const capNormale = resoudreCapture("green", 5);
-        assertRule(capNormale.captures.length === 1, "1 capture");
-        assertRule(capNormale.captures[0].color === "red", "victime = rouge");
-        assertRule(getToken("red", 0).position === -1, "rouge renvoyé en base");
-        assertRule(getToken("red", 0).state === TOKEN_STATE.BASE, "état BASE");
-        assertRule(getToken("green", 0).position === 5, "attaquant inchangé");
-        results.push("Capture normale : cible en base, attaquant stable");
+        const capNormale = appliquerMoveMoteur(gameState, "green", 0, 1, 5);
+        assertRule(capNormale.ok, "déplacement de capture refusé");
+        assertRule(capNormale.events.some(event => event.type === "CAPTURE"
+                && event.tokens.some(token => token.tokenId === "red-0")),
+            "rouge doit être la victime capturée");
+        assertRule(capNormale.state.tokens.find(t => t.id === "red-0").position === -1,
+            "rouge renvoyé en base");
+        assertRule(capNormale.state.tokens.find(t => t.id === "red-0").state === TOKEN_STATE.BASE,
+            "état BASE");
+        assertRule(capNormale.state.tokens.find(t => t.id === "green-0").position === 5,
+            "attaquant doit atteindre la case de capture");
+        assertRule(capNormale.events.some(event => event.type === "BONUS" && event.reasons.capture),
+            "la capture doit donner un bonus");
+        results.push("Capture normale : transition moteur, cible en base et attaquant déplacé");
 
         /* ---------- 6. AUTO-CAPTURE INTERDITE ---------- */
         gameState = createInitialState();
         setTokenPosition(getToken("red", 0), 5);
         setTokenPosition(getToken("red", 1), 5);
+        setTokenPosition(getToken("red", 2), 4);
         const ringAuto = getRingIndex("red", 5);
         assertRule(getRingOccupants(ringAuto).length === 2, "2 rouges sur la case");
-        const capAuto = resoudreCapture("red", 5);
-        assertRule(capAuto.captures.length === 0, "aucune auto-capture");
-        assertRule(getToken("red", 0).position === 5, "pion 0 intact");
-        assertRule(getToken("red", 1).position === 5, "pion 1 intact");
-        results.push("Auto-capture interdite : pions alliés insensibles");
+        const capAuto = appliquerMoveMoteur(gameState, "red", 2, 1, 5);
+        assertRule(capAuto.ok, "le déplacement sur le bloc allié doit être accepté");
+        assertRule(!capAuto.events.some(event =>
+            event.type === "CAPTURE" || event.type === "CAPTURE_BLOCKED"),
+            "aucun événement de capture entre alliés");
+        assertRule(capAuto.state.tokens.find(t => t.id === "red-0").position === 5,
+            "pion 0 intact");
+        assertRule(capAuto.state.tokens.find(t => t.id === "red-1").position === 5,
+            "pion 1 intact");
+        assertRule(capAuto.state.tokens.find(t => t.id === "red-2").position === 5,
+            "le pion actif doit rejoindre ses alliés sans capture");
+        results.push("Auto-capture interdite : transition moteur, les trois pions rouges restent présents");
 
         /* ---------- 7. BLOCS DE TAILLE 2, 3, 4 ---------- */
         [2, 3, 4].forEach(function (taille) {
@@ -2212,9 +2571,14 @@ function runEngineTests() {
 
         /* ---------- 14. IDENTITÉ APRÈS MOUVEMENTS / CAPTURES ---------- */
         gameState = createInitialState();
-        setTokenPosition(getToken("red", 0), 3);
-        setTokenPosition(getToken("green", 0), 4);
-        resoudreCapture("green", 4);
+        setTokenPosition(getToken("red", 0), 17);
+        setTokenPosition(getToken("green", 0), 3);
+        const identityCapture = appliquerMoveMoteur(gameState, "green", 0, 1, 4);
+        assertRule(identityCapture.ok
+                && identityCapture.events.some(event => event.type === "CAPTURE"
+                    && event.tokens.some(token => token.tokenId === "red-0")),
+            "le déplacement de test doit capturer le pion rouge attendu");
+        gameState = identityCapture.state;
         setTokenPosition(getToken("blue", 0), 30);
         setTokenPosition(getToken("yellow", 0), 40);
         const couleursOriginales = {};
@@ -2290,3 +2654,533 @@ console.log("  • 8 cases sûres : 4 étoiles + 4 cases de départ colorées");
 console.log("  • 2 pions de même couleur = blocage infranchissable");
 console.log("  • trois 6 d'affilée : le tour passe, AUCUN pion perdu, AUCUN coup annulé");
 console.log("  • arrivée au nombre exact, victoire avec 4 pions arrivés");
+
+
+/* ============================================================
+   24. MULTIJOUEUR EN LIGNE (Phase 7.7)
+   ============================================================ */
+
+const ONLINE_CLIENT_ID_KEY = "ludo_online_client_id";
+const ONLINE_SESSION_KEY   = "ludo_online_session";
+
+const onlineLobbyModal      = document.getElementById("onlineLobbyModal");
+const openOnlineLobbyBtn    = document.getElementById("openOnlineLobbyBtn");
+const closeOnlineLobbyBtn   = document.getElementById("closeOnlineLobbyBtn");
+const onlineLobbySetupView  = document.getElementById("onlineLobbySetupView");
+const onlineLobbyWaitView   = document.getElementById("onlineLobbyWaitView");
+const onlinePlayerNameInput = document.getElementById("onlinePlayerName");
+const createRoomBtn         = document.getElementById("createRoomBtn");
+const joinRoomCodeInput     = document.getElementById("joinRoomCodeInput");
+const joinRoomBtn           = document.getElementById("joinRoomBtn");
+const onlineRoomCodeDisplay = document.getElementById("onlineRoomCodeDisplay");
+const copyRoomCodeBtn       = document.getElementById("copyRoomCodeBtn");
+const onlinePlayersCount    = document.getElementById("onlinePlayersCount");
+const onlinePlayersList     = document.getElementById("onlinePlayersList");
+const startOnlineGameBtn    = document.getElementById("startOnlineGameBtn");
+const leaveOnlineRoomBtn    = document.getElementById("leaveOnlineRoomBtn");
+const onlineLobbyStatus     = document.getElementById("onlineLobbyStatus");
+
+function escapeHtml(text) {
+    return String(text || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+}
+
+function obtenirClientIdOnglet() {
+    try {
+        let id = sessionStorage.getItem(ONLINE_CLIENT_ID_KEY);
+        if (!id) {
+            id = "cli-" + Math.random().toString(36).slice(2, 10) + "-" + Date.now().toString(36);
+            sessionStorage.setItem(ONLINE_CLIENT_ID_KEY, id);
+        }
+        return id;
+    } catch (_) {
+        return "cli-" + Math.random().toString(36).slice(2, 10);
+    }
+}
+
+const onlineSession = {
+    active: false,
+    roomId: null,
+    clientId: obtenirClientIdOnglet(),
+    playerToken: null,
+    myColor: null,
+    isHost: false,
+    socket: null,
+    status: "idle",
+    players: []
+};
+
+function sauvegarderSessionEnLigne(playerName) {
+    if (!onlineSession.roomId || !onlineSession.playerToken) return;
+    try {
+        sessionStorage.setItem(ONLINE_SESSION_KEY, JSON.stringify({
+            roomId: onlineSession.roomId,
+            clientId: onlineSession.clientId,
+            playerToken: onlineSession.playerToken,
+            playerName: playerName || ""
+        }));
+    } catch (_) {}
+}
+
+function effacerSessionEnLigne() {
+    try { sessionStorage.removeItem(ONLINE_SESSION_KEY); } catch (_) {}
+}
+
+function lireSessionEnLigne() {
+    try {
+        const raw = sessionStorage.getItem(ONLINE_SESSION_KEY);
+        return raw ? JSON.parse(raw) : null;
+    } catch (_) {
+        return null;
+    }
+}
+
+function setLobbyStatus(message, isError) {
+    if (!onlineLobbyStatus) return;
+    onlineLobbyStatus.textContent = message || "";
+    onlineLobbyStatus.classList.toggle("error", Boolean(isError));
+}
+
+function ouvrirLobbyEnLigne() {
+    if (!onlineLobbyModal) return;
+    onlineLobbyModal.hidden = false;
+    onlineLobbyModal.setAttribute("aria-hidden", "false");
+    if (typeof window.io !== "function") {
+        setLobbyStatus("Serveur multijoueur indisponible (ouvre le jeu via http://localhost:3001 pour jouer en ligne).", true);
+    } else {
+        setLobbyStatus("");
+    }
+    renderOnlineLobby();
+}
+
+function fermerLobbyEnLigne() {
+    if (!onlineLobbyModal) return;
+    onlineLobbyModal.hidden = true;
+    onlineLobbyModal.setAttribute("aria-hidden", "true");
+}
+
+function renderOnlineLobby() {
+    const inRoom = Boolean(onlineSession.roomId);
+    if (onlineLobbySetupView) onlineLobbySetupView.hidden = inRoom;
+    if (onlineLobbyWaitView) onlineLobbyWaitView.hidden = !inRoom;
+    if (!inRoom) return;
+
+    if (onlineRoomCodeDisplay) onlineRoomCodeDisplay.textContent = onlineSession.roomId;
+    if (onlinePlayersCount) onlinePlayersCount.textContent = onlineSession.players.length + "/4";
+
+    if (onlinePlayersList) {
+        onlinePlayersList.innerHTML = onlineSession.players.map(p => {
+            const dotClass = "player-color " + p.color;
+            const hostBadge = p.isHost ? '<span class="online-badge host">Hôte</span>' : "";
+            const connBadge = p.connected
+                ? '<span class="online-badge">En ligne</span>'
+                : '<span class="online-badge offline">Déconnecté</span>';
+            const moi = p.color === onlineSession.myColor ? " (toi)" : "";
+            return '<li class="online-player-item">'
+                + '<span class="online-player-left"><span class="' + dotClass + '"></span><strong>' + escapeHtml(p.name) + moi + '</strong></span>'
+                + '<span>' + hostBadge + ' ' + connBadge + '</span>'
+                + '</li>';
+        }).join("");
+    }
+
+    const me = onlineSession.players.find(p => p.color === onlineSession.myColor);
+    onlineSession.isHost = Boolean(me && me.isHost);
+
+    if (startOnlineGameBtn) {
+        startOnlineGameBtn.hidden = !onlineSession.isHost;
+        startOnlineGameBtn.disabled = !onlineSession.isHost || onlineSession.players.length < 2;
+    }
+}
+
+function assurerSocketEnLigne() {
+    if (typeof window.io !== "function") {
+        setLobbyStatus("Serveur multijoueur indisponible (http://localhost:3001 requis).", true);
+        return null;
+    }
+    if (onlineSession.socket && onlineSession.socket.connected) return onlineSession.socket;
+    if (onlineSession.socket) {
+        onlineSession.socket.connect();
+        return onlineSession.socket;
+    }
+
+    const socket = window.io();
+    onlineSession.socket = socket;
+
+    socket.on("ROOM_CREATED", (room) => {
+        if (!room || room.roomId !== onlineSession.roomId) return;
+        onlineSession.players = room.players || [];
+        renderOnlineLobby();
+    });
+
+    socket.on("PLAYER_JOINED", (room) => {
+        if (!room || room.roomId !== onlineSession.roomId) return;
+        onlineSession.players = room.players || [];
+        renderOnlineLobby();
+        if (onlineSession.active) updatePlayerPanel();
+    });
+
+    socket.on("PLAYER_LEFT", (room) => {
+        if (!room || room.roomId !== onlineSession.roomId) return;
+        onlineSession.players = room.players || [];
+        renderOnlineLobby();
+        if (onlineSession.active) updatePlayerPanel();
+    });
+
+    socket.on("RECONNECTED", (room) => {
+        if (!room || room.roomId !== onlineSession.roomId) return;
+        onlineSession.players = room.players || [];
+        renderOnlineLobby();
+        if (onlineSession.active) updatePlayerPanel();
+    });
+
+    socket.on("PLAYER_DISCONNECTED", (payload) => {
+        if (!payload || payload.roomId !== onlineSession.roomId) return;
+        if (payload.room) onlineSession.players = payload.room.players || [];
+        if (payload.player) {
+            showToast(payload.player.name + " s'est déconnecté.");
+            addHistoryEntry(payload.player.color, "<strong>" + escapeHtml(payload.player.name) + "</strong> déconnecté");
+        }
+        if (onlineSession.active) updatePlayerPanel();
+    });
+
+    socket.on("PLAYER_RECONNECTED", (payload) => {
+        if (!payload || payload.roomId !== onlineSession.roomId) return;
+        if (payload.room) onlineSession.players = payload.room.players || [];
+        if (payload.player) {
+            showToast(payload.player.name + " s'est reconnecté.");
+            addHistoryEntry(payload.player.color, "<strong>" + escapeHtml(payload.player.name) + "</strong> reconnecté");
+        }
+        if (onlineSession.active) updatePlayerPanel();
+    });
+
+    socket.on("GAME_STARTED", (payload) => {
+        if (!payload || !payload.room || payload.room.roomId !== onlineSession.roomId) return;
+        demarrerInterfaceEnLigne(payload.room, payload.state);
+    });
+
+    socket.on("STATE_RESYNC_AFTER_RECONNECT", (payload) => {
+        if (!payload || payload.roomId !== onlineSession.roomId) return;
+        if (payload.you) onlineSession.myColor = payload.you.color;
+        if (payload.status === "playing" && payload.state) {
+            demarrerInterfaceEnLigne(payload.room, payload.state);
+            showToast("Partie resynchronisée.");
+        } else if (payload.room) {
+            onlineSession.players = payload.room.players || [];
+            ouvrirLobbyEnLigne();
+        }
+    });
+
+    socket.on("GAME_ROLL_RESULT", (payload) => {
+        if (!payload || payload.roomId !== onlineSession.roomId || !onlineSession.active) return;
+        appliquerResultatRollServeur(payload);
+    });
+
+    socket.on("GAME_MOVE_RESULT", (payload) => {
+        if (!payload || payload.roomId !== onlineSession.roomId || !onlineSession.active) return;
+        appliquerResultatMoveServeur(payload);
+    });
+
+    return socket;
+}
+
+function demarrerInterfaceEnLigne(room, serverState) {
+    partieId += 1;
+    annulerBot();
+    hideWinnerOverlay();
+    hideBonusBadge();
+
+    onlineSession.active = true;
+    onlineSession.status = "playing";
+    onlineSession.players = (room && room.players) ? room.players : onlineSession.players;
+
+    gameState = createInitialState();
+    synchroniserEtatDepuisMoteur(serverState);
+    gameState.isRolling = false;
+    gameState.isAnimatingMove = false;
+    gameState.isBotThinking = false;
+
+    fermerLobbyEnLigne();
+    showGameScreen("online");
+
+    if (gameModeLabel) gameModeLabel.textContent = "Multijoueur · Salle " + onlineSession.roomId;
+    if (diceCube) {
+        diceCube.classList.remove("rolling", "settled");
+    }
+    setDiceFace(gameState.diceValue || 1);
+    if (lastResultValue) lastResultValue.textContent = gameState.diceValue ? String(gameState.diceValue) : "—";
+
+    createBoard();
+    renderTokens();
+    renderHistory();
+    updatePlayerPanel();
+    updateActionPanel();
+    updateLegalMoveHighlights();
+
+    if (gameState.winner) terminerPartie(gameState.winner);
+}
+
+function envoyerRollEnLigne() {
+    if (!onlineSession.socket || !onlineSession.roomId) return;
+    gameState.isRolling = true;
+    if (diceButton) {
+        diceButton.disabled = true;
+        diceButton.setAttribute("aria-busy", "true");
+    }
+    if (diceButtonLabel) diceButtonLabel.textContent = "LANCER...";
+    setGameMessage("Envoi du lancer au serveur…");
+
+    onlineSession.socket.emit("GAME_ROLL_REQUEST", {
+        roomId: onlineSession.roomId,
+        clientId: onlineSession.clientId
+    }, (res) => {
+        if (!res || !res.ok) {
+            gameState.isRolling = false;
+            if (diceButton) diceButton.removeAttribute("aria-busy");
+            updateActionPanel();
+            showToast("Lancer refusé : " + (res && res.error ? res.error : "erreur réseau"));
+        }
+    });
+}
+
+async function appliquerResultatRollServeur(payload) {
+    const idPartie = partieId;
+    const value = payload.diceValue;
+    const color = payload.playerColor;
+
+    gameState.isRolling = true;
+    if (diceCube && !prefersReducedMotion()) {
+        diceCube.classList.remove("rolling");
+        void diceCube.offsetWidth;
+        diceCube.classList.add("rolling");
+        const timeline = buildDiceTimeline(360);
+        for (const interval of timeline) {
+            if (!partieActive(idPartie)) return;
+            setDiceFace(Math.floor(Math.random() * 6) + 1);
+            await sleep(interval);
+        }
+    }
+    if (!partieActive(idPartie)) return;
+
+    setDiceFace(value);
+    if (diceCube) {
+        diceCube.classList.remove("rolling", "settled");
+        void diceCube.offsetWidth;
+        diceCube.classList.add("settled");
+    }
+
+    synchroniserEtatDepuisMoteur(payload.state);
+    gameState.isRolling = false;
+    if (lastResultValue) lastResultValue.textContent = value;
+    if (diceButton) diceButton.removeAttribute("aria-busy");
+
+    addHistoryEntry(color, "<strong>" + nomCourt(color) + "</strong> obtient un " + value);
+    renderTokens();
+    updatePlayerPanel();
+    updateActionPanel();
+    updateLegalMoveHighlights();
+
+    const events = Array.isArray(payload.events) ? payload.events : [];
+    if (events.some(e => e.type === "THIRD_SIX")) {
+        showToast("Trois 6 d'affilée : le tour passe.");
+    } else if (events.some(e => e.type === "NO_LEGAL_MOVE")) {
+        setGameMessage("Aucun déplacement possible avec un " + value + ".");
+    }
+}
+
+function envoyerMoveEnLigne(tokenIndex, targetPosition) {
+    if (!onlineSession.socket || !onlineSession.roomId) return;
+    gameState.isAnimatingMove = true;
+    updateActionPanel();
+
+    onlineSession.socket.emit("GAME_MOVE_REQUEST", {
+        roomId: onlineSession.roomId,
+        clientId: onlineSession.clientId,
+        tokenIndex: tokenIndex,
+        targetPosition: targetPosition
+    }, (res) => {
+        if (!res || !res.ok) {
+            gameState.isAnimatingMove = false;
+            updateActionPanel();
+            updateLegalMoveHighlights();
+            showToast("Déplacement refusé : " + (res && res.error ? res.error : "erreur réseau"));
+        }
+    });
+}
+
+async function appliquerResultatMoveServeur(payload) {
+    const idPartie = partieId;
+    const color = payload.playerColor;
+    const tokenIndex = payload.tokenIndex;
+    const targetPosition = payload.targetPosition;
+    const token = getToken(color, tokenIndex);
+    const fromPosition = token ? token.position : null;
+
+    gameState.isAnimatingMove = true;
+    hideBonusBadge();
+    updateLegalMoveHighlights();
+
+    if (token && typeof fromPosition === "number" && fromPosition !== targetPosition) {
+        await animateTokenMovement(token, fromPosition, targetPosition, idPartie);
+        if (!partieActive(idPartie)) return;
+    }
+
+    synchroniserEtatDepuisMoteur(payload.state);
+    gameState.isAnimatingMove = false;
+    renderTokens();
+
+    const events = Array.isArray(payload.events) ? payload.events : [];
+    const captureEvent = events.find(e => e.type === "CAPTURE");
+    const victoryEvent = events.find(e => e.type === "VICTORY");
+    const bonusEvent   = events.find(e => e.type === "EXTRA_TURN");
+
+    addHistoryEntry(color, "<strong>" + nomCourt(color) + "</strong> déplace un pion");
+    if (captureEvent && Array.isArray(captureEvent.tokens)) {
+        showToast(nomComplet(color) + " capture " + captureEvent.tokens.length + " pion(s) !");
+    }
+
+    if (victoryEvent || gameState.winner) {
+        terminerPartie(gameState.winner || color);
+        return;
+    }
+
+    if (bonusEvent) {
+        showBonusBadge("Encore un tour !");
+    }
+    updatePlayerPanel();
+    updateActionPanel();
+    updateLegalMoveHighlights();
+}
+
+function quitterPartieEnLigne() {
+    if (onlineSession.socket && onlineSession.roomId) {
+        onlineSession.socket.emit("ROOM_LEAVE", {
+            roomId: onlineSession.roomId,
+            clientId: onlineSession.clientId
+        }, () => {});
+    }
+    effacerSessionEnLigne();
+    onlineSession.active = false;
+    onlineSession.roomId = null;
+    onlineSession.playerToken = null;
+    onlineSession.myColor = null;
+    onlineSession.isHost = false;
+    onlineSession.status = "idle";
+    onlineSession.players = [];
+    MATCH_CONFIG.gameMode = "local";
+    if (restartButton) restartButton.hidden = false;
+    if (newGameButton) newGameButton.hidden = false;
+    showHomeScreen();
+}
+
+if (openOnlineLobbyBtn) openOnlineLobbyBtn.addEventListener("click", ouvrirLobbyEnLigne);
+if (closeOnlineLobbyBtn) closeOnlineLobbyBtn.addEventListener("click", fermerLobbyEnLigne);
+
+if (createRoomBtn) {
+    createRoomBtn.addEventListener("click", function () {
+        const socket = assurerSocketEnLigne();
+        if (!socket) return;
+        const name = (onlinePlayerNameInput && onlinePlayerNameInput.value.trim()) || "Joueur";
+        setLobbyStatus("Création de la salle…");
+        socket.emit("ROOM_CREATE", { clientId: onlineSession.clientId, name: name }, (res) => {
+            if (!res || !res.ok) {
+                setLobbyStatus("Erreur : " + (res && res.error ? res.error : "création impossible"), true);
+                return;
+            }
+            onlineSession.roomId = res.room.roomId;
+            onlineSession.playerToken = res.you.playerToken;
+            onlineSession.myColor = res.you.color;
+            onlineSession.players = res.room.players || [];
+            sauvegarderSessionEnLigne(name);
+            setLobbyStatus("Salle créée ! Partage le code à tes adversaires.");
+            renderOnlineLobby();
+        });
+    });
+}
+
+if (joinRoomBtn) {
+    joinRoomBtn.addEventListener("click", function () {
+        const socket = assurerSocketEnLigne();
+        if (!socket) return;
+        const roomId = joinRoomCodeInput ? joinRoomCodeInput.value.trim().toUpperCase() : "";
+        const name = (onlinePlayerNameInput && onlinePlayerNameInput.value.trim()) || "Joueur";
+        if (!roomId) {
+            setLobbyStatus("Entre un code de salle.", true);
+            return;
+        }
+        setLobbyStatus("Connexion à la salle…");
+        socket.emit("ROOM_JOIN", { roomId: roomId, clientId: onlineSession.clientId, name: name }, (res) => {
+            if (!res || !res.ok) {
+                setLobbyStatus("Impossible de rejoindre : " + (res && res.error ? res.error : "erreur"), true);
+                return;
+            }
+            onlineSession.roomId = res.room.roomId;
+            if (res.you && res.you.playerToken) onlineSession.playerToken = res.you.playerToken;
+            onlineSession.myColor = res.you.color;
+            onlineSession.players = res.room.players || [];
+            sauvegarderSessionEnLigne(name);
+            setLobbyStatus("Salle rejointe !");
+            renderOnlineLobby();
+        });
+    });
+}
+
+if (copyRoomCodeBtn) {
+    copyRoomCodeBtn.addEventListener("click", function () {
+        if (!onlineSession.roomId) return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(onlineSession.roomId)
+                .then(() => showToast("Code copié : " + onlineSession.roomId))
+                .catch(() => showToast("Code : " + onlineSession.roomId));
+        } else {
+            showToast("Code : " + onlineSession.roomId);
+        }
+    });
+}
+
+if (startOnlineGameBtn) {
+    startOnlineGameBtn.addEventListener("click", function () {
+        if (!onlineSession.socket || !onlineSession.roomId) return;
+        onlineSession.socket.emit("GAME_START", {
+            roomId: onlineSession.roomId,
+            clientId: onlineSession.clientId
+        }, (res) => {
+            if (!res || !res.ok) {
+                setLobbyStatus("Démarrage refusé : " + (res && res.error ? res.error : "erreur"), true);
+            }
+        });
+    });
+}
+
+if (leaveOnlineRoomBtn) {
+    leaveOnlineRoomBtn.addEventListener("click", function () {
+        quitterPartieEnLigne();
+        setLobbyStatus("");
+        renderOnlineLobby();
+    });
+}
+
+(function tenterReconnexionAuto() {
+    const saved = lireSessionEnLigne();
+    if (!saved || !saved.roomId || !saved.playerToken || typeof window.io !== "function") return;
+    const socket = assurerSocketEnLigne();
+    if (!socket) return;
+
+    onlineSession.roomId = saved.roomId;
+    onlineSession.clientId = saved.clientId || onlineSession.clientId;
+    onlineSession.playerToken = saved.playerToken;
+
+    socket.emit("ROOM_RECONNECT", {
+        roomId: saved.roomId,
+        clientId: onlineSession.clientId,
+        playerToken: saved.playerToken
+    }, (res) => {
+        if (!res || !res.ok) {
+            effacerSessionEnLigne();
+            onlineSession.roomId = null;
+            onlineSession.playerToken = null;
+        }
+    });
+})();

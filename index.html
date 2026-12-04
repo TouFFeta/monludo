@@ -82,7 +82,7 @@
     <section class="modes-section">
         <div class="section-heading">
             <div><span class="section-label">COMMENCER UNE PARTIE</span><h2>Choisis ton mode</h2></div>
-            <span class="section-count">3 modes</span>
+            <span class="section-count">4 modes</span>
         </div>
 
         <div class="bot-level-picker" role="group" aria-label="Niveau des bots">
@@ -110,6 +110,12 @@
                 <h3>Partie à quatre joueurs</h3>
                 <p>Partie classique locale : quatre couleurs, quatre pions par joueur, aucun bot.</p>
                 <button class="mode-button" data-mode="four-players">Voir le plateau <span>→</span></button>
+            </article>
+            <article class="mode-card">
+                <div class="mode-card-top"><div class="mode-icon">🌐</div><span class="mode-status available">En ligne</span></div>
+                <h3>Multijoueur en ligne</h3>
+                <p>Crée ou rejoins une salle privée à 2 à 4 joueurs avec synchronisation temps réel sur le serveur.</p>
+                <button class="mode-button" id="openOnlineLobbyBtn" type="button">Jouer en ligne <span>→</span></button>
             </article>
         </div>
     </section>
@@ -270,6 +276,57 @@
     </div>
 </div>
 
+<div id="onlineLobbyModal" class="online-lobby-modal" hidden aria-hidden="true" role="dialog" aria-labelledby="onlineLobbyTitle">
+    <div class="online-lobby-card">
+        <div class="online-lobby-header">
+            <div>
+                <span class="section-label">SALLE PRIVÉE</span>
+                <h2 id="onlineLobbyTitle">Multijoueur en ligne</h2>
+            </div>
+            <button type="button" class="small-action-button" id="closeOnlineLobbyBtn" aria-label="Fermer">✕</button>
+        </div>
+
+        <div id="onlineLobbySetupView" class="online-lobby-section">
+            <label class="online-label" for="onlinePlayerName">Ton pseudo</label>
+            <input id="onlinePlayerName" class="online-input" type="text" maxlength="20" placeholder="Ex. Moussa" value="Joueur">
+
+            <div class="online-actions-row">
+                <button type="button" class="primary-button" id="createRoomBtn">Créer une salle</button>
+            </div>
+
+            <div class="online-divider"><span>ou rejoindre une salle</span></div>
+
+            <div class="online-join-row">
+                <input id="joinRoomCodeInput" class="online-input" type="text" maxlength="12" placeholder="Code (ex. LUDO-A7K29)">
+                <button type="button" class="ghost-button" id="joinRoomBtn">Rejoindre</button>
+            </div>
+        </div>
+
+        <div id="onlineLobbyWaitView" class="online-lobby-section" hidden>
+            <div class="online-room-code-box">
+                <div>
+                    <span class="online-label">Code de la salle</span>
+                    <strong id="onlineRoomCodeDisplay" class="online-room-code">—</strong>
+                </div>
+                <button type="button" class="ghost-button" id="copyRoomCodeBtn">Copier</button>
+            </div>
+
+            <div class="online-players-header">
+                <span>Joueurs dans la salle</span>
+                <span id="onlinePlayersCount">0/4</span>
+            </div>
+            <ul id="onlinePlayersList" class="online-players-list"></ul>
+
+            <div class="online-actions-row">
+                <button type="button" class="primary-button" id="startOnlineGameBtn" disabled hidden>Démarrer la partie</button>
+                <button type="button" class="ghost-button" id="leaveOnlineRoomBtn">Quitter la salle</button>
+            </div>
+        </div>
+
+        <p id="onlineLobbyStatus" class="online-lobby-status" role="status" aria-live="polite"></p>
+    </div>
+</div>
+
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script src="shared/constants.js?v=1"></script>
@@ -277,6 +334,9 @@
 <script src="shared/rules.js?v=1"></script>
 <script src="shared/bot.js?v=1"></script>
 <script src="shared/move.js?v=1"></script>
-<script src="script.js?v=12"></script>
+<script src="shared/turn.js?v=1"></script>
+<script src="shared/game.js?v=1"></script>
+<script src="/socket.io/socket.io.js"></script>
+<script src="script.js?v=13"></script>
 </body>
-</html>
+</html> 

@@ -17,13 +17,17 @@
    ============================================================ */
 
 const http = require("http");
+const crypto = require("crypto");
 const express = require("express");
 const { Server } = require("socket.io");
 const { creerGestionnaireDeRooms } = require("./roomManager");
+const Game = require("./shared/game.js");
+const { PLAYER_ORDER } = require("./shared/constants.js");
 
 const PORT = process.env.PORT || 3001;
 
 const app = express();
+app.use(express.static(__dirname));
 const httpServer = http.createServer(app);
 
 /* CORS ouvert pour l'instant : le site (GitHub Pages) et le
@@ -34,34 +38,367 @@ const io = new Server(httpServer, {
 });
 
 const gestionnaireRooms = creerGestionnaireDeRooms();
+const roomLocks = new Map();
 
-/* Simple contrôle de santé : pratique pour vérifier que le
-   service tourne, et pour éviter qu'il ne s'endorme sur les
-   hébergeurs qui mettent en veille les services inactifs. */
-app.get("/", (req, res) => {
-    res.json({ service: "ludo-server", status: "ok", rooms: gestionnaireRooms.toutesLesRooms().length });
-});
+function defaultRandomInt(min, max) {
+    return crypto.randomInt(min, max);
+}
 
-/* Représentation d'une room envoyée aux clients : jamais l'objet
-   interne tel quel (on ne veut pas fuiter de détails internes,
-   et ça isole le contrat réseau de la structure de roomManager). */
-function versVueClient(room) {
+function sanitizeRoomForBroadcast(room) {
     return {
         roomId: room.roomId,
         status: room.status,
         players: room.players.map(p => ({
             color: p.color,
             name: p.name,
-            connected: p.connected
+            connected: p.connected,
+            isHost: p.clientId === room.hostClientId
         })),
         createdAt: room.createdAt
     };
 }
 
+function versVueClient(room) {
+    return sanitizeRoomForBroadcast(room);
+}
+
+function sanitizeSelfPlayer(player, { includeToken = false } = {}) {
+    if (!player) return null;
+    const view = {
+        clientId: player.clientId,
+        color: player.color,
+        name: player.name,
+        connected: player.connected
+    };
+    if (includeToken && player.playerToken) {
+        view.playerToken = player.playerToken;
+    }
+    return view;
+}
+
+function verifySocketSession({ room, clientId, player, socket }) {
+    if (!socket) return true;
+    if (typeof socket.id !== "string" || !socket.id) return false;
+    if (!socket.data || socket.data.roomId !== room.roomId || socket.data.clientId !== clientId) {
+        return false;
+    }
+    if (!player || player.socketId !== socket.id) return false;
+    return true;
+}
+
+function getPlayerInRoom(room, clientId) {
+    if (!room || !clientId) return null;
+    return room.players.find(p => p.clientId === clientId) || null;
+}
+
+function handleGameRollRequest({
+    gestionnaireRooms,
+    roomId,
+    clientId,
+    socket = null,
+    randomIntFn = defaultRandomInt,
+    emitRoom = null,
+    roomLocks = new Map()
+}) {
+    const room = gestionnaireRooms.getRoom(roomId);
+    if (!room) return { ok: false, error: "ROOM_NOT_FOUND" };
+
+    const player = getPlayerInRoom(room, clientId);
+    if (!player) return { ok: false, error: "PLAYER_NOT_IN_ROOM" };
+    if (!verifySocketSession({ room, clientId, player, socket })) {
+        return { ok: false, error: "UNAUTHORIZED" };
+    }
+    if (room.status !== "playing") return { ok: false, error: "GAME_NOT_STARTED" };
+    if (!room.gameState || typeof room.gameState !== "object") return { ok: false, error: "INVALID_GAME_STATE" };
+    if (room.gameState.winner) return { ok: false, error: "GAME_FINISHED" };
+    if (!Number.isInteger(room.gameState.currentPlayerIndex)
+        || PLAYER_ORDER[room.gameState.currentPlayerIndex] === undefined) {
+        return { ok: false, error: "INVALID_GAME_STATE" };
+    }
+    if (roomLocks.has(roomId)) return { ok: false, error: "ROLL_IN_PROGRESS" };
+    if (!player.connected) return { ok: false, error: "PLAYER_DISCONNECTED" };
+
+    const activeColor = PLAYER_ORDER[room.gameState.currentPlayerIndex];
+    if (player.color !== activeColor) {
+        return { ok: false, error: "NOT_ACTIVE_PLAYER" };
+    }
+
+    roomLocks.set(roomId, true);
+    try {
+        const diceValue = typeof randomIntFn === "function" ? randomIntFn(1, 7) : defaultRandomInt(1, 7);
+        const action = { type: "ROLL", playerColor: activeColor, diceValue: diceValue };
+        const result = Game.appliquerAction(room.gameState, action);
+        if (!result.ok) {
+            return { ok: false, error: result.error || "ROLL_REJECTED", state: room.gameState };
+        }
+
+        room.gameState = result.state;
+        const payload = {
+            roomId: room.roomId,
+            state: result.state,
+            events: result.events,
+            diceValue: diceValue,
+            playerColor: activeColor
+        };
+
+        if (typeof emitRoom === "function") {
+            emitRoom(room.roomId, "GAME_ROLL_RESULT", payload);
+        }
+
+        return { ok: true, roomId: room.roomId, state: result.state, events: result.events, diceValue: diceValue, playerColor: activeColor };
+    } catch (error) {
+        return { ok: false, error: "INVALID_GAME_STATE", details: error.message };
+    } finally {
+        roomLocks.delete(roomId);
+    }
+}
+
+function handleGameMoveRequest({
+    gestionnaireRooms,
+    roomId,
+    clientId,
+    socket = null,
+    tokenIndex,
+    targetPosition,
+    emitRoom = null,
+    roomLocks = new Map()
+}) {
+    const room = gestionnaireRooms.getRoom(roomId);
+    if (!room) return { ok: false, error: "ROOM_NOT_FOUND" };
+
+    const player = getPlayerInRoom(room, clientId);
+    if (!player) return { ok: false, error: "PLAYER_NOT_IN_ROOM" };
+    if (!verifySocketSession({ room, clientId, player, socket })) {
+        return { ok: false, error: "UNAUTHORIZED" };
+    }
+    if (room.status !== "playing") return { ok: false, error: "GAME_NOT_STARTED" };
+    if (!room.gameState || typeof room.gameState !== "object") return { ok: false, error: "INVALID_GAME_STATE" };
+    if (room.gameState.winner) return { ok: false, error: "GAME_FINISHED" };
+    if (!Number.isInteger(room.gameState.currentPlayerIndex)
+        || PLAYER_ORDER[room.gameState.currentPlayerIndex] === undefined) {
+        return { ok: false, error: "INVALID_GAME_STATE" };
+    }
+    if (roomLocks.has(roomId)) return { ok: false, error: "MOVE_IN_PROGRESS" };
+    if (!player.connected) return { ok: false, error: "PLAYER_DISCONNECTED" };
+
+    const activeColor = PLAYER_ORDER[room.gameState.currentPlayerIndex];
+    if (player.color !== activeColor) {
+        return { ok: false, error: "NOT_ACTIVE_PLAYER" };
+    }
+    if (!Number.isInteger(room.gameState.diceValue)
+        || room.gameState.diceValue < 1 || room.gameState.diceValue > 6
+        || room.gameState.diceRolled !== true) {
+        return { ok: false, error: "NO_PENDING_ROLL" };
+    }
+    if (!Number.isInteger(tokenIndex) || tokenIndex < 0 || tokenIndex > 3) {
+        return { ok: false, error: "TOKEN_NOT_FOUND" };
+    }
+    if (!Number.isInteger(targetPosition)) {
+        return { ok: false, error: "INVALID_TARGET" };
+    }
+
+    roomLocks.set(roomId, true);
+    try {
+        const action = {
+            type: "MOVE",
+            playerColor: player.color,
+            tokenIndex: tokenIndex,
+            targetPosition: targetPosition
+        };
+        const result = Game.appliquerAction(room.gameState, action);
+        if (!result.ok) {
+            return { ok: false, error: result.error || "MOVE_REJECTED", state: room.gameState };
+        }
+
+        room.gameState = result.state;
+        const payload = {
+            roomId: room.roomId,
+            state: result.state,
+            events: result.events,
+            playerColor: player.color,
+            tokenIndex: tokenIndex,
+            targetPosition: targetPosition
+        };
+
+        if (typeof emitRoom === "function") {
+            emitRoom(room.roomId, "GAME_MOVE_RESULT", payload);
+        }
+
+        return {
+            ok: true,
+            roomId: room.roomId,
+            state: result.state,
+            events: result.events,
+            playerColor: player.color,
+            tokenIndex: tokenIndex,
+            targetPosition: targetPosition
+        };
+    } catch (error) {
+        return { ok: false, error: "INVALID_GAME_STATE", details: error.message };
+    } finally {
+        roomLocks.delete(roomId);
+    }
+}
+
+function handlePlayerDisconnect({
+    gestionnaireRooms,
+    roomId,
+    clientId,
+    emitRoom = null
+}) {
+    if (!roomId || !clientId) {
+        return { ok: false, error: "MISSING_FIELDS" };
+    }
+
+    const resultat = gestionnaireRooms.markDisconnected(roomId, clientId);
+    if (!resultat.ok) return resultat;
+
+    const vue = versVueClient(resultat.room);
+    if (typeof emitRoom === "function") {
+        if (resultat.room.status === "playing") {
+            emitRoom(resultat.room.roomId, "PLAYER_DISCONNECTED", {
+                roomId: resultat.room.roomId,
+                player: {
+                    color: resultat.player.color,
+                    name: resultat.player.name,
+                    connected: false
+                },
+                room: vue
+            });
+        } else {
+            emitRoom(resultat.room.roomId, "PLAYER_LEFT", vue);
+        }
+    }
+
+    return { ok: true, room: resultat.room, player: resultat.player };
+}
+
+function handleGameStartRequest({
+    gestionnaireRooms,
+    roomId,
+    clientId,
+    socket = null,
+    roomLocks = new Map(),
+    emitRoom = null
+}) {
+    if (!roomId || !clientId) return { ok: false, error: "MISSING_FIELDS" };
+    const room = gestionnaireRooms.getRoom(roomId);
+    if (!room) return { ok: false, error: "ROOM_NOT_FOUND" };
+
+    const player = getPlayerInRoom(room, clientId);
+    if (!player) return { ok: false, error: "NOT_ROOM_HOST" };
+    if (!verifySocketSession({ room, clientId, player, socket })) {
+        return { ok: false, error: "UNAUTHORIZED" };
+    }
+    if (roomLocks.has(roomId)) return { ok: false, error: "START_IN_PROGRESS" };
+
+    roomLocks.set(roomId, true);
+    try {
+        const resultat = gestionnaireRooms.startGame(roomId, clientId);
+        if (!resultat.ok) return resultat;
+
+        const vue = sanitizeRoomForBroadcast(resultat.room);
+        const payloadPartie = versVueClientPartie(resultat.room);
+        if (typeof emitRoom === "function") {
+            emitRoom(resultat.room.roomId, "GAME_STARTED", payloadPartie);
+        }
+
+        return {
+            ok: true,
+            room: vue,
+            state: resultat.state,
+            you: sanitizeSelfPlayer(resultat.player)
+        };
+    } finally {
+        roomLocks.delete(roomId);
+    }
+}
+
+function handleRoomLeaveRequest({
+    gestionnaireRooms,
+    roomId,
+    clientId,
+    socket = null,
+    emitRoom = null
+}) {
+    if (!roomId || !clientId) return { ok: false, error: "MISSING_FIELDS" };
+    const room = gestionnaireRooms.getRoom(roomId);
+    if (!room) return { ok: false, error: "ROOM_NOT_FOUND" };
+
+    const player = getPlayerInRoom(room, clientId);
+    if (!player) return { ok: false, error: "PLAYER_NOT_FOUND" };
+    if (!verifySocketSession({ room, clientId, player, socket })) {
+        return { ok: false, error: "UNAUTHORIZED" };
+    }
+
+    const resultat = gestionnaireRooms.leaveRoom(roomId, clientId);
+    if (!resultat.ok) return resultat;
+
+    if (typeof emitRoom === "function") {
+        emitRoom(roomId, "PLAYER_LEFT", sanitizeRoomForBroadcast(resultat.room));
+    }
+    return { ok: true };
+}
+
+function handleRoomReconnect({
+    gestionnaireRooms,
+    roomId,
+    clientId,
+    socketId,
+    playerToken,
+    emitSocket = null,
+    emitRoom = null
+}) {
+    if (!roomId || !clientId || !socketId) {
+        return { ok: false, error: "MISSING_FIELDS" };
+    }
+
+    const resultat = gestionnaireRooms.reconnectPlayer(roomId, clientId, socketId, playerToken);
+    if (!resultat.ok) return { ok: false, error: resultat.error };
+
+    const { room, player } = resultat;
+    const vue = sanitizeRoomForBroadcast(room);
+    const resyncPayload = {
+        roomId: room.roomId,
+        status: room.status,
+        room: vue,
+        you: sanitizeSelfPlayer(player),
+        state: room.gameState,
+        currentPlayerIndex: room.gameState ? room.gameState.currentPlayerIndex : null,
+        diceRolled: room.gameState ? Boolean(room.gameState.diceRolled) : false,
+        diceValue: room.gameState ? room.gameState.diceValue : null
+    };
+
+    if (typeof emitSocket === "function") {
+        emitSocket("STATE_RESYNC_AFTER_RECONNECT", resyncPayload);
+    }
+
+    if (typeof emitRoom === "function") {
+        emitRoom(room.roomId, "PLAYER_RECONNECTED", {
+            roomId: room.roomId,
+            player: {
+                color: player.color,
+                name: player.name,
+                connected: true
+            },
+            room: vue
+        });
+    }
+
+    return { ok: true, ...resyncPayload };
+}
+
+function versVueClientPartie(room) {
+    const vue = sanitizeRoomForBroadcast(room);
+    return {
+        room: vue,
+        state: room.gameState,
+        players: vue.players
+    };
+}
+
 io.on("connection", (socket) => {
 
-    /* ROOM_CREATE : le client demande une nouvelle room.
-       payload : { clientId, name } */
     socket.on("ROOM_CREATE", (payload, callback) => {
         const clientId = payload && payload.clientId;
         const name = payload && payload.name;
@@ -74,19 +411,16 @@ io.on("connection", (socket) => {
         socket.data.roomId   = resultat.room.roomId;
         socket.data.clientId = clientId;
 
-        const vue = versVueClient(resultat.room);
-        callback({ ok: true, room: vue, you: resultat.player });
+        const vue = sanitizeRoomForBroadcast(resultat.room);
+        callback({ ok: true, room: vue, you: sanitizeSelfPlayer(resultat.player, { includeToken: true }) });
         io.to(resultat.room.roomId).emit("ROOM_CREATED", vue);
     });
 
-    /* ROOM_JOIN : le client rejoint une room existante, ou s'y
-       reconnecte s'il y était déjà (même clientId).
-       payload : { roomId, clientId, name } */
     socket.on("ROOM_JOIN", (payload, callback) => {
-        const { roomId, clientId, name } = payload || {};
+        const { roomId, clientId, name, playerToken } = payload || {};
         if (!roomId || !clientId) return callback({ ok: false, error: "MISSING_FIELDS" });
 
-        const resultat = gestionnaireRooms.joinRoom(roomId, clientId, name);
+        const resultat = gestionnaireRooms.joinRoom(roomId, clientId, name, playerToken);
         if (!resultat.ok) return callback(resultat);
 
         gestionnaireRooms.attacherSocket(roomId, clientId, socket.id);
@@ -94,10 +428,18 @@ io.on("connection", (socket) => {
         socket.data.roomId   = roomId;
         socket.data.clientId = clientId;
 
-        const vue = versVueClient(resultat.room);
-        callback({ ok: true, room: vue, you: resultat.player, reconnected: resultat.reconnected });
+        const vue = sanitizeRoomForBroadcast(resultat.room);
+        const ackPayload = {
+            ok: true,
+            room: vue,
+            you: sanitizeSelfPlayer(resultat.player, { includeToken: !resultat.reconnected }),
+            reconnected: resultat.reconnected
+        };
+        if (resultat.reconnected && resultat.room.status === "playing") {
+            ackPayload.state = resultat.room.gameState;
+        }
+        callback(ackPayload);
 
-        /* Tout le monde dans la room reçoit la liste à jour. */
         if (resultat.reconnected) {
             io.to(roomId).emit("RECONNECTED", vue);
         } else {
@@ -105,50 +447,144 @@ io.on("connection", (socket) => {
         }
     });
 
-    /* ROOM_LEAVE : départ volontaire (bouton "quitter la partie"). */
-    socket.on("ROOM_LEAVE", (payload, callback) => {
-        const { roomId, clientId } = payload || {};
-        const resultat = gestionnaireRooms.leaveRoom(roomId, clientId);
-        socket.leave(roomId);
-        if (callback) callback(resultat.ok ? { ok: true } : resultat);
-        if (resultat.ok) io.to(roomId).emit("PLAYER_LEFT", versVueClient(resultat.room));
+    socket.on("ROOM_RECONNECT", (payload, callback) => {
+        const { roomId, clientId, playerToken } = payload || {};
+        if (!roomId || !clientId || !playerToken) {
+            if (callback) callback({ ok: false, error: "MISSING_FIELDS" });
+            return;
+        }
+
+        const resultat = handleRoomReconnect({
+            gestionnaireRooms,
+            roomId,
+            clientId,
+            socketId: socket.id,
+            playerToken,
+            emitSocket: (eventName, eventPayload) => socket.emit(eventName, eventPayload),
+            emitRoom: (targetRoomId, eventName, eventPayload) => socket.to(targetRoomId).emit(eventName, eventPayload)
+        });
+
+        if (!resultat.ok) {
+            if (callback) callback(resultat);
+            return;
+        }
+
+        socket.join(roomId);
+        socket.data.roomId   = roomId;
+        socket.data.clientId = clientId;
+
+        if (callback) callback(resultat);
     });
 
-    /* Coupure réseau (onglet fermé, wifi coupé...) : on ne supprime
-       pas le joueur, on le marque seulement absent. Il pourra
-       reprendre sa place avec ROOM_JOIN + le même clientId. */
+    socket.on("ROOM_LEAVE", (payload, callback) => {
+        const { roomId, clientId } = payload || {};
+        const resultat = handleRoomLeaveRequest({
+            gestionnaireRooms,
+            roomId,
+            clientId,
+            socket,
+            emitRoom: (targetRoomId, eventName, eventPayload) => io.to(targetRoomId).emit(eventName, eventPayload)
+        });
+        if (resultat.ok) {
+            socket.leave(roomId);
+            socket.data.roomId = null;
+            socket.data.clientId = null;
+        }
+        if (callback) callback(resultat);
+    });
+
+    socket.on("GAME_START", (payload, callback) => {
+        const { roomId, clientId } = payload || {};
+        const resultat = handleGameStartRequest({
+            gestionnaireRooms,
+            roomId,
+            clientId,
+            socket,
+            roomLocks,
+            emitRoom: (targetRoomId, eventName, eventPayload) => io.to(targetRoomId).emit(eventName, eventPayload)
+        });
+        if (callback) callback(resultat);
+    });
+
+    socket.on("GAME_ROLL_REQUEST", (payload, callback) => {
+        const { roomId, clientId } = payload || {};
+        if (!roomId || !clientId) {
+            if (callback) callback({ ok: false, error: "MISSING_FIELDS" });
+            return;
+        }
+
+        const resultat = handleGameRollRequest({
+            gestionnaireRooms,
+            roomId,
+            clientId,
+            socket,
+            randomIntFn: defaultRandomInt,
+            roomLocks,
+            emitRoom: (targetRoomId, eventName, eventPayload) => io.to(targetRoomId).emit(eventName, eventPayload)
+        });
+
+        if (callback) callback(resultat.ok ? { ok: true, roomId: resultat.roomId, state: resultat.state, events: resultat.events, diceValue: resultat.diceValue, playerColor: resultat.playerColor } : { ok: false, error: resultat.error });
+    });
+
+    socket.on("GAME_MOVE_REQUEST", (payload, callback) => {
+        const { roomId, clientId, tokenIndex, targetPosition } = payload || {};
+        if (!roomId || !clientId || !Number.isInteger(tokenIndex) || !Number.isInteger(targetPosition)) {
+            if (callback) callback({ ok: false, error: "MISSING_FIELDS" });
+            return;
+        }
+
+        const resultat = handleGameMoveRequest({
+            gestionnaireRooms,
+            roomId,
+            clientId,
+            socket,
+            tokenIndex,
+            targetPosition,
+            roomLocks,
+            emitRoom: (targetRoomId, eventName, eventPayload) => io.to(targetRoomId).emit(eventName, eventPayload)
+        });
+
+        if (callback) callback(resultat.ok ? {
+            ok: true,
+            roomId: resultat.roomId,
+            state: resultat.state,
+            events: resultat.events,
+            playerColor: resultat.playerColor,
+            tokenIndex: resultat.tokenIndex,
+            targetPosition: resultat.targetPosition
+        } : { ok: false, error: resultat.error });
+    });
+
     socket.on("disconnect", () => {
         const { roomId, clientId } = socket.data || {};
         if (!roomId || !clientId) return;
 
-        const resultat = gestionnaireRooms.markDisconnected(roomId, clientId);
-        if (resultat.ok) io.to(roomId).emit("PLAYER_LEFT", versVueClient(resultat.room));
+        handlePlayerDisconnect({
+            gestionnaireRooms,
+            roomId,
+            clientId,
+            emitRoom: (targetRoomId, eventName, eventPayload) => io.to(targetRoomId).emit(eventName, eventPayload)
+        });
     });
 });
 
-httpServer.listen(PORT, () => {
-    console.log("LUDO — serveur de rooms démarré sur le port " + PORT);
-});
+if (require.main === module) {
+    httpServer.listen(PORT, () => {
+        console.log("LUDO — serveur de rooms démarré sur le port " + PORT);
+    });
+}
 
-/* ------------------------------------------------------------
-   Emplacement réservé pour la suite (pas codé à cette étape) :
-
-   - GAME_STARTED   : le serveur crée le vrai gameState de la
-                       partie une fois que status passe à "playing".
-   - DICE_ROLLED     : le serveur tire le dé lui-même (jamais le
-                       client) et diffuse le résultat.
-   - MOVE_REQUESTED / MOVE_ACCEPTED :
-                       le client propose un coup, le serveur le
-                       valide avec les mêmes fonctions que le
-                       moteur local (isLegalMove, resoudreCapture...)
-                       avant de l'accepter et de le diffuser.
-   - TOKEN_MOVED, CAPTURE, TURN_CHANGED, PLAYER_FINISHED,
-     GAME_FINISHED : diffusés par le serveur après validation.
-
-   Le moteur de règles utilisé ici sera une copie (puis, plus
-   tard, un seul module partagé) des fonctions déjà présentes et
-   déjà testées dans script.js : isLegalMove, getLegalMoves,
-   resoudreCapture, pathIsBlocked, verifierVictoire. Elles ne
-   touchent jamais le DOM, donc elles fonctionnent telles quelles
-   dans Node.
-   ------------------------------------------------------------ */
+module.exports = {
+    httpServer,
+    io,
+    defaultRandomInt,
+    sanitizeRoomForBroadcast,
+    handleGameStartRequest,
+    handleRoomLeaveRequest,
+    handleGameRollRequest,
+    handleGameMoveRequest,
+    handlePlayerDisconnect,
+    handleRoomReconnect,
+    versVueClient,
+    versVueClientPartie
+};

@@ -1,5 +1,8 @@
 "use strict";
 
+const crypto = require("crypto");
+const { createInitialState } = require("./shared/state.js");
+
 /* ============================================================
    LUDO — GESTIONNAIRE DE ROOMS (logique pure, sans réseau)
    ------------------------------------------------------------
@@ -40,8 +43,20 @@ const ERRORS = {
     ROOM_NOT_FOUND:    "ROOM_NOT_FOUND",
     ROOM_FULL:         "ROOM_FULL",
     ROOM_NOT_JOINABLE: "ROOM_NOT_JOINABLE",
-    PLAYER_NOT_FOUND:  "PLAYER_NOT_FOUND"
+    PLAYER_NOT_FOUND:  "PLAYER_NOT_FOUND",
+    NOT_ENOUGH_PLAYERS: "NOT_ENOUGH_PLAYERS",
+    NOT_ROOM_HOST:     "NOT_ROOM_HOST",
+    GAME_ALREADY_STARTED: "GAME_ALREADY_STARTED",
+    INVALID_PLAYER_TOKEN: "INVALID_PLAYER_TOKEN"
 };
+
+function tokensEqual(expected, provided) {
+    if (typeof expected !== "string" || typeof provided !== "string") return false;
+    const bufA = Buffer.from(expected, "utf8");
+    const bufB = Buffer.from(provided, "utf8");
+    if (bufA.length !== bufB.length) return false;
+    return crypto.timingSafeEqual(bufA, bufB);
+}
 
 function genererIdentifiantRoom(dejaUtilise) {
     let id;
@@ -80,6 +95,7 @@ function creerGestionnaireDeRooms() {
         const joueur = {
             clientId: clientId,
             socketId: null,       /* renseigné par la couche réseau au moment de la connexion */
+            playerToken: crypto.randomBytes(24).toString("hex"),
             color:    couleur,
             name:     name || ("Joueur " + couleur),
             connected: true
@@ -96,22 +112,28 @@ function creerGestionnaireDeRooms() {
             status:    "waiting",
             players:   [],
             gameState: null,
-            createdAt: Date.now()
+            createdAt: Date.now(),
+            hostClientId: null
         };
         rooms.set(roomId, room);
         const joueur = ajouterJoueur(room, hostClientId, hostName);
+        room.hostClientId = hostClientId;
         return { ok: true, room: room, player: joueur };
     }
 
     /* Un second joueur (ou plus) rejoint une room existante. */
-    function joinRoom(roomId, clientId, name) {
+    function joinRoom(roomId, clientId, name, playerToken = null) {
         const room = getRoom(roomId);
         if (!room) return fail(ERRORS.ROOM_NOT_FOUND);
 
         /* Un joueur qui revient (même clientId) ne doit jamais être
-           dupliqué : c'est une reconnexion, pas une nouvelle entrée. */
+           dupliqué : c'est une reconnexion, pas une nouvelle entrée.
+           Il doit prouver son identité avec son playerToken secret. */
         const dejaPresent = room.players.find(p => p.clientId === clientId);
         if (dejaPresent) {
+            if (!tokensEqual(dejaPresent.playerToken, playerToken)) {
+                return fail(ERRORS.INVALID_PLAYER_TOKEN);
+            }
             dejaPresent.connected = true;
             return { ok: true, room: room, player: dejaPresent, reconnected: true };
         }
@@ -133,12 +155,37 @@ function creerGestionnaireDeRooms() {
         const index = room.players.findIndex(p => p.clientId === clientId);
         if (index === -1) return fail(ERRORS.PLAYER_NOT_FOUND);
 
+        const wasHost = room.hostClientId === clientId;
         room.players.splice(index, 1);
 
-        /* Room vide : elle n'a plus de raison d'exister. */
-        if (room.players.length === 0) rooms.delete(roomId);
+        if (room.players.length > 0) {
+            const connectedPlayers = room.players.filter(p => p.connected);
+            if (wasHost) {
+                room.hostClientId = connectedPlayers.length > 0 ? connectedPlayers[0].clientId : null;
+            }
+        } else {
+            rooms.delete(roomId);
+            return ok(room);
+        }
+
+        if (room.status === "waiting" && room.players.length === 0) rooms.delete(roomId);
 
         return ok(room);
+    }
+
+    function startGame(roomId, clientId) {
+        const room = getRoom(roomId);
+        if (!room) return fail(ERRORS.ROOM_NOT_FOUND);
+        if (room.status !== "waiting") return fail(ERRORS.GAME_ALREADY_STARTED);
+        if (room.players.length < 2) return fail(ERRORS.NOT_ENOUGH_PLAYERS);
+        if (room.players.length > MAX_PLAYERS_PER_ROOM) return fail(ERRORS.ROOM_FULL);
+        if (room.hostClientId !== clientId) return fail(ERRORS.NOT_ROOM_HOST);
+        if (room.gameState) return fail(ERRORS.GAME_ALREADY_STARTED);
+
+        const state = createInitialState();
+        room.gameState = state;
+        room.status = "playing";
+        return { ok: true, room: room, state: state, player: room.players.find(p => p.clientId === clientId) };
     }
 
     /* Coupure réseau : on ne supprime PAS le joueur. On le marque
@@ -157,13 +204,17 @@ function creerGestionnaireDeRooms() {
         return { ok: true, room: room, player: joueur };
     }
 
-    /* Reprise de connexion : même clientId, nouveau socketId. */
-    function reconnectPlayer(roomId, clientId, newSocketId) {
+    /* Reprise de connexion : même clientId, nouveau socketId, vérifié par playerToken. */
+    function reconnectPlayer(roomId, clientId, newSocketId, playerToken = null) {
         const room = getRoom(roomId);
         if (!room) return fail(ERRORS.ROOM_NOT_FOUND);
 
         const joueur = room.players.find(p => p.clientId === clientId);
         if (!joueur) return fail(ERRORS.PLAYER_NOT_FOUND);
+
+        if (!tokensEqual(joueur.playerToken, playerToken)) {
+            return fail(ERRORS.INVALID_PLAYER_TOKEN);
+        }
 
         joueur.connected = true;
         joueur.socketId  = newSocketId;
@@ -184,7 +235,7 @@ function creerGestionnaireDeRooms() {
     }
 
     return {
-        createRoom, joinRoom, leaveRoom,
+        createRoom, joinRoom, leaveRoom, startGame,
         markDisconnected, reconnectPlayer, attacherSocket,
         getRoom, toutesLesRooms,
         ERRORS
