@@ -146,6 +146,7 @@ const {
 const homeScreen       = document.getElementById("homeScreen");
 const gameScreen       = document.getElementById("gameScreen");
 const playNowButton    = document.getElementById("playNowButton");
+const resumeGameButton = document.getElementById("resumeGameButton");
 const backHomeButton   = document.getElementById("backHomeButton");
 const brandHome        = document.getElementById("brandHome");
 
@@ -160,11 +161,13 @@ const navNotifications = document.getElementById("navNotifications");
 
 const modeButtons      = document.querySelectorAll(".mode-button[data-mode]");
 const botLevelButtons  = document.querySelectorAll(".bot-level-button");
+const colorChoiceButtons = document.querySelectorAll(".color-choice[data-player-color]");
 
 const ludoBoard        = document.getElementById("ludoBoard");
 const diceButton       = document.getElementById("diceButton");
 const diceButtonLabel  = diceButton ? diceButton.querySelector(".dice-button-label") : null;
 const diceCube         = document.getElementById("diceCube");
+const autoSixButton    = document.getElementById("autoSixButton");
 const diceValueText    = document.getElementById("diceValueText");
 const diceMessage      = document.getElementById("diceMessage");
 const lastResultValue  = document.getElementById("lastResultValue");
@@ -215,6 +218,9 @@ const ARRIVAL_MS        = 380;   /* petit saut à l'arrivée   */
    ============================================================ */
 
 let gameState = null;
+let autoSixEnabled = false;
+let autoSixTimer = null;
+const autoSixNoMoves = new Set();
 
 /* Identifiant de la partie en cours.
    Chaque nouvelle partie l'incrémente : toute animation ou tout
@@ -231,6 +237,65 @@ function turnOrderForState(state) {
 }
 
 function currentPlayerColor() { return turnOrderForState(gameState)[gameState.currentPlayerIndex]; }
+
+function tousLesPionsEnBase(color) {
+    return tokensOf(color).every(token => token.position === -1);
+}
+
+function peutLancerAutoSix(color) {
+    if (!autoSixEnabled || !gameState || gameState.winner
+        || gameState.isRolling || gameState.isAnimatingMove || gameState.diceRolled) return false;
+    if (!tousLesPionsEnBase(color) && !autoSixNoMoves.has(color)) return false;
+    if (estPartieLocale()) return !estBot(color);
+    return color === onlineSession.myColor;
+}
+
+function planifierAutoSix(delay) {
+    if (!autoSixEnabled) return;
+    clearTimeout(autoSixTimer);
+    autoSixTimer = setTimeout(function () {
+        autoSixTimer = null;
+        const color = gameState && !gameState.winner ? currentPlayerColor() : null;
+        if (!color || !peutLancerAutoSix(color)) return;
+        lancerDe().catch(error => console.error("LUDO — erreur Auto 6 :", error));
+    }, typeof delay === "number" ? delay : 120);
+}
+
+function definirAutoSix(enabled) {
+    autoSixEnabled = Boolean(enabled);
+    if (!autoSixEnabled) {
+        clearTimeout(autoSixTimer);
+        autoSixTimer = null;
+        autoSixNoMoves.clear();
+    }
+    if (autoSixButton) {
+        autoSixButton.classList.toggle("active", autoSixEnabled);
+        autoSixButton.setAttribute("aria-pressed", String(autoSixEnabled));
+    }
+    if (autoSixEnabled) planifierAutoSix(0);
+}
+
+function stopAutoSix() {
+    definirAutoSix(false);
+    autoSixNoMoves.clear();
+}
+
+function traiterResultatAutoSix(color, value) {
+    if (!autoSixEnabled) return;
+    if (estPartieLocale() ? estBot(color) : color !== onlineSession.myColor) return;
+    if (value === 6) {
+        autoSixNoMoves.delete(color);
+        definirAutoSix(false);
+        return;
+    }
+    if (gameState.diceRolled && gameState.legalMoves.length > 0) {
+        autoSixNoMoves.delete(color);
+        definirAutoSix(false);
+        return;
+    }
+    autoSixNoMoves.add(color);
+    planifierAutoSix(140);
+}
 
 /* tokensOf, getToken : voir shared/rules.js (via wrappers locaux en haut). */
 
@@ -400,6 +465,7 @@ function updatePlayerPanel() {
 /* NOTE : cette fonction peut réécrire le message du dé.
    Toujours l'appeler AVANT un setGameMessage() personnalisé. */
 function updateActionPanel() {
+    if (autoSixEnabled) planifierAutoSix(120);
     if (!diceButton || !diceButtonLabel) return;
     const color = currentPlayerColor();
 
@@ -1045,6 +1111,7 @@ async function deplacerPion(color, tokenIndex, targetPosition) {
 function terminerPartie(color) {
     if (gameState.winner !== color) gameState.winner = color;
     annulerBot();
+    stopAutoSix();
     enregistrerResultatClasse(color);
     if (diceButton) diceButton.disabled = true;
     if (diceButtonLabel) diceButtonLabel.textContent = "PARTIE TERMINÉE";
@@ -1338,6 +1405,7 @@ async function lancerDe(lancePourLeBot) {
     updatePlayerPanel();
 
     const events = result.events;
+    traiterResultatAutoSix(color, value);
 
     if (events.some(entry => entry.type === "THIRD_SIX")) {
         addHistoryEntry(color,
@@ -1345,7 +1413,7 @@ async function lancerDe(lancePourLeBot) {
         showToast("Trois 6 d'affilée : le tour passe (aucun pion perdu).");
         setGameMessage("Trois 6 d'affilée : ce lancer est perdu, la partie continue normalement.");
         updateActionPanel();
-        await sleep(1000);
+        await sleep(estBot(color) ? 220 : 800);
         if (!partieActive(idPartie)) return;
         planifierTourBot();
         return;
@@ -1355,7 +1423,7 @@ async function lancerDe(lancePourLeBot) {
         addHistoryEntry(color, "Aucun déplacement possible");
         setGameMessage("Aucun déplacement possible avec un " + value + ".");
         updateActionPanel();
-        await sleep(800);
+        await sleep(estBot(color) ? 220 : 800);
         if (!partieActive(idPartie)) return;
 
         if (events.some(entry => entry.type === "TURN_RETAINED")) {
@@ -1418,6 +1486,9 @@ function recommencerPartie() {
     /* 1. On invalide immédiatement tout ce qui tournait encore. */
     partieId += 1;
     annulerBot();
+    stopAutoSix();
+    annulerConfirmationRecommencer();
+    effacerPartieSauvegardee();
     clearTimeout(toastTimer);
     clearTimeout(bonusTimer);
     if (toast) toast.classList.remove("show");
@@ -1425,6 +1496,9 @@ function recommencerPartie() {
     hideWinnerOverlay();
     hideBonusBadge();
     gameState = createInitialState();
+    if (selectedModeId === "1v1" || selectedModeId === "1v1-ranked") {
+        gameState.currentPlayerIndex = PLAYER_ORDER.indexOf(selectedPlayerColor);
+    }
     demarrerNouveauMatch();
 
     if (diceCube) {
@@ -1460,6 +1534,114 @@ function recommencerPartie() {
    20. NAVIGATION
    ============================================================ */
 
+function sauvegarderPartieLocalePourReprise() {
+    if (!estPartieLocale() || !gameState || gameState.winner) return false;
+    if (gameState.isRolling || gameState.isAnimatingMove) {
+        showToast("Attends la fin du lancer ou du déplacement avant de quitter.");
+        return false;
+    }
+
+    const savedAutoSixEnabled = autoSixEnabled;
+    const savedAutoSixNoMoves = Array.from(autoSixNoMoves);
+    annulerBot();
+    stopAutoSix();
+    partieId += 1;
+
+    const state = JSON.parse(JSON.stringify(gameState));
+    state.isRolling = false;
+    state.isAnimatingMove = false;
+    state.isBotThinking = false;
+    savedLocalMatch = {
+        state: state,
+        modeId: MATCH_CONFIG.modeId,
+        label: MATCH_CONFIG.label,
+        ranked: MATCH_CONFIG.ranked,
+        botLevel: MATCH_CONFIG.botLevel,
+        seats: Object.assign({}, MATCH_CONFIG.seats),
+        playerColor: selectedPlayerColor,
+        autoSixEnabled: savedAutoSixEnabled,
+        autoSixNoMoves: savedAutoSixNoMoves
+    };
+    if (resumeGameButton) resumeGameButton.hidden = false;
+    return true;
+}
+
+function reprendrePartieLocale() {
+    if (!savedLocalMatch) return;
+    const saved = savedLocalMatch;
+
+    partieId += 1;
+    annulerBot();
+    stopAutoSix();
+    selectedModeId = saved.modeId;
+    selectedPlayerColor = saved.playerColor;
+    configurerModeAccueil();
+    definirNiveauDesBots(saved.botLevel);
+    configurerModeAccueil();
+    configurerSieges(saved.seats);
+    MATCH_CONFIG.label = saved.label;
+    MATCH_CONFIG.ranked = saved.ranked;
+    MATCH_CONFIG.gameMode = "local";
+    gameState = JSON.parse(JSON.stringify(saved.state));
+    gameState.isRolling = false;
+    gameState.isAnimatingMove = false;
+    gameState.isBotThinking = false;
+    effacerPartieSauvegardee();
+
+    hideWinnerOverlay();
+    hideBonusBadge();
+    if (homeScreen) homeScreen.classList.remove("active-screen");
+    if (gameScreen) gameScreen.classList.add("active-screen");
+    if (restartButton) restartButton.hidden = false;
+    if (newGameButton) newGameButton.hidden = false;
+    if (gameModeLabel) gameModeLabel.textContent = MATCH_CONFIG.label;
+    if (diceCube) diceCube.classList.remove("rolling", "settled");
+    setDiceFace(gameState.diceValue || 1);
+    if (lastResultValue) lastResultValue.textContent = gameState.diceRolled
+        ? String(gameState.diceValue)
+        : "—";
+    createBoard();
+    renderHistory();
+    updatePlayerPanel();
+    updateActionPanel();
+    updateLegalMoveHighlights();
+    setActiveNav("navPlay");
+    planifierTourBot();
+    autoSixNoMoves.clear();
+    saved.autoSixNoMoves.forEach(color => autoSixNoMoves.add(color));
+    definirAutoSix(saved.autoSixEnabled);
+    window.scrollTo({ top: 0, behavior: "instant" });
+}
+
+let restartConfirmTimer = null;
+let restartConfirmArmed = false;
+
+function annulerConfirmationRecommencer() {
+    clearTimeout(restartConfirmTimer);
+    restartConfirmTimer = null;
+    restartConfirmArmed = false;
+    if (restartButton) {
+        restartButton.classList.remove("confirming");
+        restartButton.setAttribute("aria-label", "Recommencer la partie");
+    }
+}
+
+function demanderConfirmationRecommencer() {
+    if (restartConfirmArmed) {
+        annulerConfirmationRecommencer();
+        recommencerPartie();
+        return;
+    }
+
+    restartConfirmArmed = true;
+    if (restartButton) {
+        restartButton.classList.add("confirming");
+        restartButton.setAttribute("aria-label", "Confirmer la nouvelle partie");
+    }
+    showToast("Clique encore sur ↻ dans 3 secondes pour recommencer.");
+    restartConfirmTimer = setTimeout(annulerConfirmationRecommencer, 3000);
+}
+
 function setActiveNav(id) {
     document.querySelectorAll(".nav-button").forEach(b => b.classList.remove("active"));
     const element = document.getElementById(id);
@@ -1473,15 +1655,25 @@ function showHomeScreen() {
     window.scrollTo({ top: 0, behavior: "instant" });
 }
 
+function revenirAccueilDepuisPartie() {
+    if (gameScreen && gameScreen.classList.contains("active-screen")
+        && gameState && !gameState.winner
+        && !sauvegarderPartieLocalePourReprise()) return;
+    showHomeScreen();
+}
+
 function showGameScreen(modeId) {
     if (homeScreen) homeScreen.classList.remove("active-screen");
     if (gameScreen) gameScreen.classList.add("active-screen");
     setActiveNav("navPlay");
     if (modeId !== "online") {
+        selectedModeId = (typeof modeId === "string" && GAME_MODES[modeId])
+            ? modeId
+            : selectedModeId;
+        configurerModeAccueil();
         MATCH_CONFIG.gameMode = "local";
         if (restartButton) restartButton.hidden = false;
         if (newGameButton) newGameButton.hidden = false;
-        if (typeof modeId === "string" && GAME_MODES[modeId]) appliquerMode(modeId);
         recommencerPartie();
     } else {
         MATCH_CONFIG.gameMode = "online";
@@ -1498,18 +1690,19 @@ function comingSoon(label) { showToast(label + " — bientôt disponible."); }
    21. ÉVÉNEMENTS
    ============================================================ */
 
-if (playNowButton)    playNowButton.addEventListener("click", function () { showGameScreen("solo"); });
+if (playNowButton)    playNowButton.addEventListener("click", function () { showGameScreen(selectedModeId); });
+if (resumeGameButton) resumeGameButton.addEventListener("click", reprendrePartieLocale);
 if (backHomeButton)   backHomeButton.addEventListener("click", function () {
     if (!estPartieLocale()) quitterPartieEnLigne();
-    else showHomeScreen();
+    else revenirAccueilDepuisPartie();
 });
 if (brandHome)        brandHome.addEventListener("click", function () {
     if (!estPartieLocale()) quitterPartieEnLigne();
-    else showHomeScreen();
+    else revenirAccueilDepuisPartie();
 });
 if (navHome)          navHome.addEventListener("click", function () {
     if (!estPartieLocale()) quitterPartieEnLigne();
-    else showHomeScreen();
+    else revenirAccueilDepuisPartie();
 });
 if (navPlay)          navPlay.addEventListener("click", function () {
     if (!estPartieLocale()) showGameScreen("online");
@@ -1523,17 +1716,26 @@ if (navProfile)       navProfile.addEventListener("click", () => comingSoon("Le 
 if (navNotifications) navNotifications.addEventListener("click", () => comingSoon("Les notifications"));
 
 modeButtons.forEach(button => button.addEventListener("click", function () {
-    showGameScreen(button.dataset.mode);
+    selectedModeId = button.dataset.mode;
+    configurerModeAccueil();
 }));
 
 /* Choix du niveau des bots (accueil). */
 botLevelButtons.forEach(button => button.addEventListener("click", function () {
     definirNiveauDesBots(button.dataset.level);
-    botLevelButtons.forEach(b => b.classList.toggle("active", b === button));
+    configurerModeAccueil();
+}));
+colorChoiceButtons.forEach(button => button.addEventListener("click", function () {
+    choisirCouleurJoueur(button.dataset.playerColor);
 }));
 
 if (diceButton)        diceButton.addEventListener("click", lancerDe);
-if (restartButton)     restartButton.addEventListener("click", function () { if (estPartieLocale()) recommencerPartie(); });
+if (autoSixButton)     autoSixButton.addEventListener("click", function () {
+    definirAutoSix(!autoSixEnabled);
+});
+if (restartButton)     restartButton.addEventListener("click", function () {
+    if (estPartieLocale()) demanderConfirmationRecommencer();
+});
 if (newGameButton)     newGameButton.addEventListener("click", function () { if (estPartieLocale()) recommencerPartie(); });
 if (playAgainButton)   playAgainButton.addEventListener("click", function () {
     if (!estPartieLocale()) {
@@ -1590,6 +1792,63 @@ const MATCH_CONFIG = {
     seats:    Object.assign({}, GAME_MODES.solo.seats),
     matchId:  null
 };
+
+let selectedModeId = "1v1";
+let selectedPlayerColor = "red";
+let savedLocalMatch = null;
+
+const OPPOSITE_PLAYER_COLOR = {
+    red: "blue",
+    green: "yellow",
+    blue: "red",
+    yellow: "green"
+};
+
+function configurerModeAccueil() {
+    appliquerMode(selectedModeId);
+
+    if (selectedModeId === "1v1" || selectedModeId === "1v1-ranked") {
+        const seats = {
+            red: SEAT_TYPE.BOT,
+            green: SEAT_TYPE.BOT,
+            blue: SEAT_TYPE.BOT,
+            yellow: SEAT_TYPE.BOT
+        };
+        seats[selectedPlayerColor] = SEAT_TYPE.HUMAN;
+        seats[OPPOSITE_PLAYER_COLOR[selectedPlayerColor]] = SEAT_TYPE.BOT;
+        configurerSieges(seats);
+        MATCH_CONFIG.label = selectedModeId === "1v1-ranked"
+            ? "1v1 Classé — 1 joueur + 3 bots"
+            : "1v1 — 1 joueur + 3 bots";
+    }
+
+    modeButtons.forEach(button => {
+        const active = button.dataset.mode === selectedModeId;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", String(active));
+    });
+    colorChoiceButtons.forEach(button => {
+        const active = button.dataset.playerColor === selectedPlayerColor;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", String(active));
+    });
+    botLevelButtons.forEach(button => {
+        const active = button.dataset.level === MATCH_CONFIG.botLevel;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", String(active));
+    });
+}
+
+function choisirCouleurJoueur(color) {
+    if (!PLAYER_ORDER.includes(color)) return;
+    selectedPlayerColor = color;
+    configurerModeAccueil();
+}
+
+function effacerPartieSauvegardee() {
+    savedLocalMatch = null;
+    if (resumeGameButton) resumeGameButton.hidden = true;
+}
 
 /* Vrai partout aujourd'hui : personne n'a encore codé le mode "online".
    Le jour où il existera, ce sera le seul endroit à vérifier pour savoir
@@ -1704,6 +1963,8 @@ function nombreHumains() {
     return PLAYER_ORDER.filter(c => typeDeSiege(c) === SEAT_TYPE.HUMAN).length;
 }
 
+configurerModeAccueil();
+
 
 /* ------------------------------------------------------------
    B2. MODE CLASSÉ (structure locale uniquement)
@@ -1756,8 +2017,8 @@ function enregistrerResultatClasse(winnerColor) {
 /* BOT_CONFIG : voir shared/constants.js */
 
 /* Délai avant/pendant la réflexion, légèrement variable. */
-const BOT_DELAI_AVANT_LANCER = [380, 680];
-const BOT_DELAI_REPLANIFICATION = 420;
+const BOT_DELAI_AVANT_LANCER = [120, 240];
+const BOT_DELAI_REPLANIFICATION = 120;
 
 function delaiAleatoire(min, max) {
     return Math.round(min + Math.random() * (max - min));
@@ -2898,6 +3159,7 @@ function assurerSocketEnLigne() {
 function demarrerInterfaceEnLigne(room, serverState) {
     partieId += 1;
     annulerBot();
+    stopAutoSix();
     hideWinnerOverlay();
     hideBonusBadge();
 
@@ -2992,6 +3254,7 @@ async function appliquerResultatRollServeur(payload) {
     updateLegalMoveHighlights();
 
     const events = Array.isArray(payload.events) ? payload.events : [];
+    traiterResultatAutoSix(color, value);
     if (events.some(e => e.type === "THIRD_SIX")) {
         showToast("Trois 6 d'affilée : le tour passe.");
     } else if (events.some(e => e.type === "NO_LEGAL_MOVE")) {
@@ -3064,6 +3327,7 @@ async function appliquerResultatMoveServeur(payload) {
 }
 
 function quitterPartieEnLigne() {
+    stopAutoSix();
     if (onlineSession.socket && onlineSession.roomId) {
         onlineSession.socket.emit("ROOM_LEAVE", {
             roomId: onlineSession.roomId,

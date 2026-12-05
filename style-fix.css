@@ -119,6 +119,7 @@ body {
 
 .home-slot {
   position: relative;
+  aspect-ratio: 1 / 1;
 }
 
 .center-goal {
@@ -129,6 +130,7 @@ body {
   position: absolute;
   width: 32%;
   height: 32%;
+  aspect-ratio: 1 / 1;
 }
 
 .finish-red { left: 3%; top: 34%; }
@@ -181,7 +183,8 @@ body {
   position: relative;
   z-index: 2;
   width: 76%;
-  height: 76%;
+  height: auto;
+  aspect-ratio: 1 / 1;
   min-width: 10px;
   min-height: 10px;
   max-width: 30px;
@@ -222,17 +225,19 @@ body {
 }
 
 .game-token:active .token {
-  transform: scale(0.9);
+  transform: none;
 }
 
 .home-slot .game-token .token {
   width: 70%;
-  height: 70%;
+  height: auto;
+  aspect-ratio: 1 / 1;
 }
 
 .finish-slot .game-token .token {
   width: 64%;
-  height: 64%;
+  height: auto;
+  aspect-ratio: 1 / 1;
   max-width: 24px;
   max-height: 24px;
 }
@@ -398,6 +403,116 @@ body {
 .players-card-heading span {
   color: var(--frost-400);
   font-size: 0.7rem;
+}
+
+.color-section-head {
+  margin-top: 2px;
+}
+
+.color-picker-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.color-choice {
+  min-width: 0;
+  min-height: 46px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.color-choice.active,
+.color-choice[aria-pressed="true"] {
+  border-color: var(--ruby-400);
+  background: var(--bg-surface-interactive);
+  color: var(--text-primary);
+}
+
+.color-choice-swatch {
+  width: 10px;
+  height: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-radius: 50%;
+}
+
+.color-choice-swatch.red { background: var(--red-main); }
+.color-choice-swatch.green { background: var(--green-main); }
+.color-choice-swatch.blue { background: var(--blue-main); }
+.color-choice-swatch.yellow { background: var(--yellow-main); }
+
+.resume-game-button {
+  width: 100%;
+  margin-top: -6px;
+  border-color: var(--border-ruby);
+  color: var(--text-primary);
+}
+
+.resume-game-button[hidden] {
+  display: none !important;
+}
+
+.auto-six-toggle {
+  min-height: 28px;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+  font-size: 0.66rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.auto-six-toggle > span:first-child {
+  color: var(--frost-400);
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.auto-six-toggle.active,
+.auto-six-toggle[aria-pressed="true"] {
+  border-color: var(--ruby-400);
+  background: rgba(214, 40, 57, 0.18);
+  color: var(--text-primary);
+}
+
+.auto-six-toggle.active > span:first-child,
+.auto-six-toggle[aria-pressed="true"] > span:first-child {
+  color: var(--gold-400);
+}
+
+button,
+[role="button"] {
+  touch-action: manipulation;
+}
+
+button:active {
+  transform: none !important;
+  translate: none !important;
+}
+
+.game-token:active .token {
+  transform: none;
+}
+
+#restartButton.confirming {
+  border-color: var(--ruby-400);
+  background: rgba(214, 40, 57, 0.2);
+  color: #fff;
 }
 
 .player-row {

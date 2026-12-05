@@ -52,6 +52,9 @@
               <span aria-hidden="true">♧</span><span>Multijoueur en ligne</span>
             </button>
           </div>
+          <button id="resumeGameButton" class="btn-secondary-slate resume-game-button" type="button" hidden>
+            <span aria-hidden="true">↶</span><span>Reprendre la partie</span>
+          </button>
         </article>
 
         <section class="home-card" aria-label="Configuration de partie">
@@ -65,6 +68,17 @@
             <button class="bot-level-button" type="button" data-level="hard">Difficile</button>
           </div>
 
+          <div class="section-head color-section-head">
+            <h2 class="section-title">Ta couleur</h2>
+            <span class="section-hint">Joueur</span>
+          </div>
+          <div class="color-picker-row" role="group" aria-label="Choisir la couleur du joueur">
+            <button class="color-choice active" type="button" data-player-color="red" aria-pressed="true"><span class="color-choice-swatch red"></span>Rouge</button>
+            <button class="color-choice" type="button" data-player-color="green" aria-pressed="false"><span class="color-choice-swatch green"></span>Vert</button>
+            <button class="color-choice" type="button" data-player-color="blue" aria-pressed="false"><span class="color-choice-swatch blue"></span>Bleu</button>
+            <button class="color-choice" type="button" data-player-color="yellow" aria-pressed="false"><span class="color-choice-swatch yellow"></span>Jaune</button>
+          </div>
+
           <div class="section-head modes-section-head">
             <h2 class="section-title">Modes de jeu</h2>
             <span class="section-hint">Local &amp; classé</span>
@@ -73,10 +87,10 @@
             <button class="mode-button active" type="button" data-mode="1v1" aria-pressed="true">
               <span class="mode-tag">Duel</span><span class="mode-title">1 vs 1</span><span class="mode-desc">Face à face rapide</span>
             </button>
-            <button class="mode-button" type="button" data-mode="1v1-ranked">
+            <button class="mode-button" type="button" data-mode="1v1-ranked" aria-pressed="false">
               <span class="mode-tag">Classé</span><span class="mode-title">1v1 Classé</span><span class="mode-desc">Défi compétitif</span>
             </button>
-            <button class="mode-button" type="button" data-mode="four-players">
+            <button class="mode-button" type="button" data-mode="four-players" aria-pressed="false">
               <span class="mode-tag">Complet</span><span class="mode-title">4 joueurs</span><span class="mode-desc">Les quatre maisons</span>
             </button>
           </div>
@@ -137,6 +151,9 @@
                 <div class="dice-meta">
                   <span id="diceValueText" class="dice-value-text sr-only" aria-live="polite"></span>
                   <span class="dice-last-row">Dernier lancer <strong id="lastResultValue">—</strong></span>
+                  <button id="autoSixButton" class="auto-six-toggle" type="button" aria-pressed="false">
+                    <span aria-hidden="true">∞</span><span>Auto 6</span>
+                  </button>
                 </div>
               </div>
               <button id="diceButton" class="dice-button" type="button">

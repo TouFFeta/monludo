@@ -154,7 +154,7 @@
 
 	const BOT_CONFIG = {
 		easy: {
-			reflexionMin: 700, reflexionMax: 1200,
+			reflexionMin: 250, reflexionMax: 420,
 			tolerance: 28, jitter: 7, mistakeChance: 0.16, seuilCritique: 95,
 			poids: {
 				arrivee: 120, couloir: 14, capture: 55, captureAvancee: 0.15,
@@ -166,7 +166,7 @@
 			}
 		},
 		normal: {
-			reflexionMin: 750, reflexionMax: 1350,
+			reflexionMin: 280, reflexionMax: 460,
 			tolerance: 12, jitter: 4, mistakeChance: 0.05, seuilCritique: 90,
 			poids: {
 				arrivee: 130, couloir: 22, capture: 72, captureAvancee: 0.35,
@@ -178,7 +178,7 @@
 			}
 		},
 		hard: {
-			reflexionMin: 800, reflexionMax: 1500,
+			reflexionMin: 320, reflexionMax: 520,
 			tolerance: 5, jitter: 2, mistakeChance: 0, seuilCritique: 0,
 			poids: {
 				arrivee: 145, couloir: 30, capture: 85, captureAvancee: 0.55,
