@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=10">
+  <link rel="stylesheet" href="style.css?v=11">
   <link rel="stylesheet" href="style-fix.css?v=8">
 </head>
 <body>
@@ -224,7 +224,9 @@
 
           <div class="utility-actions-bar" aria-label="Actions de partie">
             <button id="newGameButton" class="utility-btn" type="button"><span aria-hidden="true">＋</span><span>Nouvelle</span></button>
-            <button id="soundButton" class="utility-btn" type="button"><span aria-hidden="true">♫</span><span>Son</span></button>
+            <button id="soundButton" class="utility-btn" type="button" aria-pressed="true" aria-label="Couper le son">
+              <span aria-hidden="true">♫</span><span class="sound-button-label">Son actif</span>
+            </button>
             <button id="settingsButton" class="utility-btn" type="button"><span aria-hidden="true">⚙</span><span>Options</span></button>
             <button id="helpButton" class="utility-btn" type="button"><span aria-hidden="true">?</span><span>Règles</span></button>
           </div>
@@ -360,6 +362,24 @@
     </section>
   </div>
 
+  <div id="settingsModal" class="shop-modal settings-modal" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <section class="settings-card">
+      <header class="shop-header">
+        <div><span class="modal-kicker">PRÉFÉRENCES DE PARTIE</span><h2 id="settingsTitle">Son &amp; ambiance</h2></div>
+        <button id="closeSettingsBtn" class="modal-close-btn" type="button" aria-label="Fermer les paramètres">×</button>
+      </header>
+      <label class="audio-setting-row" for="sfxEnabledToggle">
+        <span class="audio-setting-copy"><strong>Bruitages</strong><small>Dé, déplacements, captures et victoire</small></span>
+        <input id="sfxEnabledToggle" class="audio-setting-toggle" type="checkbox" checked>
+      </label>
+      <label class="audio-setting-row" for="ambientEnabledToggle">
+        <span class="audio-setting-copy"><strong>Ambiance Noël</strong><small>Quelques notes hivernales très douces</small></span>
+        <input id="ambientEnabledToggle" class="audio-setting-toggle" type="checkbox">
+      </label>
+      <p class="settings-audio-note">Les préférences sonores sont enregistrées sur cet appareil.</p>
+    </section>
+  </div>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="shared/constants.js?v=2"></script>
@@ -371,6 +391,7 @@
   <script src="shared/turn.js?v=1"></script>
   <script src="shared/game.js?v=1"></script>
   <script src="/socket.io/socket.io.js"></script>
-  <script src="script.js?v=16"></script>
+  <script src="audio.js?v=1"></script>
+  <script src="script.js?v=17"></script>
 </body>
 </html>

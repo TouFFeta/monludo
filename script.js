@@ -70,6 +70,12 @@ function chargerSkinEquipe() {
     }
 }
 
+function jouerSonAudio(method, ...args) {
+    if (gameAudio && typeof gameAudio[method] === "function") {
+        gameAudio[method](...args);
+    }
+}
+
 let equippedSkinSelection = chargerSkinEquipe();
 
 /* ============================================================
@@ -209,8 +215,14 @@ const historyList      = document.getElementById("historyList");
 const historyCount     = document.getElementById("historyCount");
 
 const soundButton      = document.getElementById("soundButton");
+const soundButtonLabel = soundButton ? soundButton.querySelector(".sound-button-label") : null;
 const settingsButton   = document.getElementById("settingsButton");
+const settingsModal    = document.getElementById("settingsModal");
+const closeSettingsBtn = document.getElementById("closeSettingsBtn");
+const sfxEnabledToggle = document.getElementById("sfxEnabledToggle");
+const ambientEnabledToggle = document.getElementById("ambientEnabledToggle");
 const helpButton       = document.getElementById("helpButton");
+const gameAudio        = window.LudoAudio;
 
 const winnerOverlay     = document.getElementById("winnerOverlay");
 const winnerName        = document.getElementById("winnerName");
@@ -257,6 +269,7 @@ const autoSixNoMoves = new Set();
    Chaque nouvelle partie l'incrémente : toute animation ou tout
    déplacement lancé par une partie précédente s'interrompt aussitôt. */
 let partieId = 0;
+let winSoundPartieId = null;
 let movementTrailLayer = null;
 
 function partieActive(id) { return id === partieId; }
@@ -1050,6 +1063,11 @@ async function animateTokenMovement(token, fromPosition, toPosition, idPartie) {
     const path = getMovementPath(fromPosition, toPosition);
 
     if (prefersReducedMotion()) {
+        if (fromPosition === -1) {
+            jouerSonAudio("playTokenExit");
+        } else {
+            path.forEach((_, index) => jouerSonAudio("playTokenStep", index * MOVE_STEP_MS));
+        }
         setTokenPosition(token, toPosition);
         renderTokens();
         return;
@@ -1057,6 +1075,7 @@ async function animateTokenMovement(token, fromPosition, toPosition, idPartie) {
 
     /* Sortie de base : un seul grand glissement + atterrissage. */
     if (fromPosition === -1) {
+        jouerSonAudio("playTokenExit");
         const before = captureTokenRects();
         setTokenPosition(token, 0);
         renderTokens();
@@ -1073,6 +1092,7 @@ async function animateTokenMovement(token, fromPosition, toPosition, idPartie) {
     /* Déplacement normal : une case à la fois, chacune animée. */
     for (const position of path) {
         if (!partieActive(idPartie)) return;
+        jouerSonAudio("playTokenStep");
         const before = captureTokenRects();
         setTokenPosition(token, position);
         renderTokens();
@@ -1173,6 +1193,7 @@ async function deplacerPion(color, tokenIndex, targetPosition) {
     }
 
     if (captureEvent) {
+        jouerSonAudio("playCapture");
         animateTokenBody(color, tokenIndex, "hit", 300);
         const before = captureTokenRects();
         renderTokens();
@@ -1189,6 +1210,7 @@ async function deplacerPion(color, tokenIndex, targetPosition) {
 
     /* --- 6. Arrivée du pion --- */
     if (arrivalEvent) {
+        jouerSonAudio("playArrive");
         animateTokenBody(color, tokenIndex, "arrived", ARRIVAL_MS);
         await sleep(ARRIVAL_MS);
         if (!partieActive(idPartie)) return false;
@@ -1229,6 +1251,10 @@ async function deplacerPion(color, tokenIndex, targetPosition) {
 
 function terminerPartie(color) {
     if (gameState.winner !== color) gameState.winner = color;
+    if (winSoundPartieId !== partieId) {
+        winSoundPartieId = partieId;
+        jouerSonAudio("playWin");
+    }
     annulerBot();
     stopAutoSix();
     const resultatClasseEnregistre = enregistrerResultatClasse(color);
@@ -1462,6 +1488,7 @@ async function lancerDe(lancePourLeBot) {
     const value = Math.floor(Math.random() * 6) + 1;
 
     gameState.isRolling = true;
+    jouerSonAudio("playDiceRoll");
     hideBonusBadge();
     if (diceButton) {
         diceButton.disabled = true;
@@ -2017,6 +2044,7 @@ if (rankingModal) rankingModal.addEventListener("click", function (event) {
 if (saveRankingPseudoBtn) saveRankingPseudoBtn.addEventListener("click", enregistrerPseudoClassement);
 document.addEventListener("keydown", function (event) {
     if (event.key === "Escape" && rankingModal && !rankingModal.hidden) fermerClassement();
+    if (event.key === "Escape" && settingsModal && !settingsModal.hidden) fermerParametresAudio();
 });
 if (navEvents)        navEvents.addEventListener("click", () => comingSoon("Les événements"));
 if (navShop)          navShop.addEventListener("click", ouvrirBoutique);
@@ -2077,8 +2105,55 @@ if (backToHomeFromWin) backToHomeFromWin.addEventListener("click", function () {
     else showHomeScreen();
 });
 
-if (soundButton)    soundButton.addEventListener("click", () => comingSoon("Le son"));
-if (settingsButton) settingsButton.addEventListener("click", () => comingSoon("Les paramètres"));
+function actualiserCommandesAudio() {
+    if (!gameAudio) return;
+    const preferences = gameAudio.getPreferences();
+    if (soundButton) {
+        soundButton.setAttribute("aria-pressed", String(preferences.masterEnabled));
+        soundButton.setAttribute("aria-label", preferences.masterEnabled ? "Couper le son" : "Activer le son");
+        soundButton.classList.toggle("sound-muted", !preferences.masterEnabled);
+    }
+    if (soundButtonLabel) {
+        soundButtonLabel.textContent = preferences.masterEnabled ? "Son actif" : "Son coupé";
+    }
+    if (sfxEnabledToggle) sfxEnabledToggle.checked = preferences.sfxEnabled;
+    if (ambientEnabledToggle) ambientEnabledToggle.checked = preferences.ambientEnabled;
+}
+
+function ouvrirParametresAudio() {
+    if (!settingsModal) return;
+    actualiserCommandesAudio();
+    settingsModal.hidden = false;
+    settingsModal.setAttribute("aria-hidden", "false");
+    if (closeSettingsBtn) closeSettingsBtn.focus();
+}
+
+function fermerParametresAudio() {
+    if (!settingsModal) return;
+    settingsModal.hidden = true;
+    settingsModal.setAttribute("aria-hidden", "true");
+    if (settingsButton) settingsButton.focus();
+}
+
+actualiserCommandesAudio();
+if (soundButton && gameAudio) soundButton.addEventListener("click", function () {
+    const enabled = gameAudio.setMasterEnabled(!gameAudio.getPreferences().masterEnabled);
+    actualiserCommandesAudio();
+    showToast(enabled ? "Son activé." : "Son coupé.");
+});
+if (settingsButton) settingsButton.addEventListener("click", ouvrirParametresAudio);
+if (closeSettingsBtn) closeSettingsBtn.addEventListener("click", fermerParametresAudio);
+if (settingsModal) settingsModal.addEventListener("click", function (event) {
+    if (event.target === settingsModal) fermerParametresAudio();
+});
+if (sfxEnabledToggle && gameAudio) sfxEnabledToggle.addEventListener("change", function () {
+    gameAudio.setSfxEnabled(sfxEnabledToggle.checked);
+    actualiserCommandesAudio();
+});
+if (ambientEnabledToggle && gameAudio) ambientEnabledToggle.addEventListener("change", function () {
+    gameAudio.toggleAmbient(ambientEnabledToggle.checked);
+    actualiserCommandesAudio();
+});
 if (helpButton)     helpButton.addEventListener("click", () => comingSoon("L'aide"));
 
 
@@ -3906,6 +3981,7 @@ async function appliquerResultatRollServeur(payload) {
     const color = payload.playerColor;
 
     gameState.isRolling = true;
+    jouerSonAudio("playDiceRoll");
     if (diceCube && !prefersReducedMotion()) {
         diceCube.classList.remove("rolling");
         void diceCube.offsetWidth;

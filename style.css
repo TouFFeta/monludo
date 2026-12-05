@@ -2104,6 +2104,70 @@ input:focus-visible {
   line-height: 1;
 }
 
+.settings-card {
+  width: min(100%, 480px);
+  padding: 18px;
+  border: 1px solid var(--border-ruby);
+  border-radius: var(--radius-xl);
+  background: var(--bg-canvas);
+  box-shadow: var(--shadow-lg);
+}
+.settings-card .shop-header { margin-bottom: 16px; }
+.settings-card .shop-header h2 {
+  margin: 3px 0 0;
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+.audio-setting-row {
+  display: flex;
+  min-height: 66px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 2px;
+  border-top: 1px solid var(--border-subtle);
+  cursor: pointer;
+}
+.audio-setting-copy { display: grid; gap: 4px; }
+.audio-setting-copy strong { color: var(--text-primary); font-size: 0.9rem; }
+.audio-setting-copy small { color: var(--text-secondary); font-size: 0.75rem; }
+.audio-setting-toggle {
+  position: relative;
+  width: 46px;
+  height: 26px;
+  flex: 0 0 auto;
+  appearance: none;
+  border: 1px solid var(--border-medium);
+  border-radius: 999px;
+  background: var(--bg-surface-interactive);
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+.audio-setting-toggle::before {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+  content: "";
+  transition: transform 160ms ease, background 160ms ease;
+}
+.audio-setting-toggle:checked { border-color: var(--ruby-400); background: var(--ruby-600); }
+.audio-setting-toggle:checked::before { transform: translateX(20px); background: #fff; }
+.audio-setting-toggle:focus-visible { outline: 2px solid var(--frost-400); outline-offset: 3px; }
+.settings-audio-note {
+  margin: 10px 0 0;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+.utility-btn.sound-muted { color: var(--text-muted); }
+.utility-btn.sound-muted > span:first-child { opacity: 0.55; }
+
 .shop-modal[hidden] { display: none; }
 .shop-modal {
   position: fixed;
@@ -2336,4 +2400,6 @@ input:focus-visible {
 
 @media (prefers-reduced-motion: reduce) {
   .skin-trail-particle { display: none; animation: none; }
+  .audio-setting-toggle,
+  .audio-setting-toggle::before { transition-duration: 0.01ms !important; }
 }
