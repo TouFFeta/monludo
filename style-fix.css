@@ -589,6 +589,28 @@ button:active {
   color: var(--text-primary);
 }
 
+.game-token .token {
+  min-width: 14px;
+  min-height: 14px;
+  max-width: 34px;
+  max-height: 34px;
+  aspect-ratio: 1 / 1;
+}
+
+.home-slot .game-token .token {
+  width: 82%;
+  min-width: 14px;
+  min-height: 14px;
+  aspect-ratio: 1 / 1;
+}
+
+.finish-slot .game-token .token {
+  width: 72%;
+  min-width: 14px;
+  min-height: 14px;
+  aspect-ratio: 1 / 1;
+}
+
 .player-color {
   width: 11px;
   height: 11px;

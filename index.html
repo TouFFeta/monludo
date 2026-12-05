@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=9">
-  <link rel="stylesheet" href="style-fix.css?v=7">
+  <link rel="stylesheet" href="style.css?v=10">
+  <link rel="stylesheet" href="style-fix.css?v=8">
 </head>
 <body>
   <div class="snowfall" aria-hidden="true">
@@ -333,16 +333,44 @@
     </section>
   </div>
 
+  <div id="shopModal" class="shop-modal" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="shopTitle">
+    <section class="shop-card">
+      <header class="shop-header">
+        <div><span class="modal-kicker">ATELIER MONLUDO</span><h2 id="shopTitle">Boutique &amp; Skins Joueur</h2></div>
+        <button id="closeShopBtn" class="modal-close-btn" type="button" aria-label="Fermer la boutique">×</button>
+      </header>
+      <div class="shop-banner">
+        <div>
+          <h3 class="shop-banner-title">Personnalise ta maison</h3>
+          <p class="shop-banner-sub">Chaque skin habille ta base 6×6, ton couloir, tes pions et leur traînée.</p>
+        </div>
+        <span id="shopSkinCount" class="edition-pill">5 skins</span>
+      </div>
+      <div class="color-preview-bar">
+        <span class="color-preview-label">Aperçu couleur</span>
+        <div id="shopPreviewColors" class="color-dots-group" role="group" aria-label="Couleur pour l’aperçu">
+          <button class="preview-color-btn active" type="button" data-preview-color="red" aria-label="Aperçu rouge" aria-pressed="true"></button>
+          <button class="preview-color-btn" type="button" data-preview-color="blue" aria-label="Aperçu bleu" aria-pressed="false"></button>
+          <button class="preview-color-btn" type="button" data-preview-color="green" aria-label="Aperçu vert" aria-pressed="false"></button>
+          <button class="preview-color-btn" type="button" data-preview-color="yellow" aria-label="Aperçu jaune" aria-pressed="false"></button>
+        </div>
+      </div>
+      <p id="shopStatus" class="shop-status" role="status" aria-live="polite"></p>
+      <main id="skinsGrid" class="skins-grid" aria-label="Skins disponibles"></main>
+    </section>
+  </div>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="shared/constants.js?v=2"></script>
   <script src="shared/state.js?v=2"></script>
+  <script src="shared/skins.js?v=1"></script>
   <script src="shared/rules.js?v=1"></script>
   <script src="shared/bot.js?v=1"></script>
   <script src="shared/move.js?v=1"></script>
   <script src="shared/turn.js?v=1"></script>
   <script src="shared/game.js?v=1"></script>
   <script src="/socket.io/socket.io.js"></script>
-  <script src="script.js?v=15"></script>
+  <script src="script.js?v=16"></script>
 </body>
 </html>

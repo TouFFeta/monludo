@@ -2,6 +2,7 @@
 
 const crypto = require("crypto");
 const { createInitialState } = require("./shared/state.js");
+const { sanitizeSkinSelection } = require("./shared/skins.js");
 
 /* ============================================================
    LUDO — GESTIONNAIRE DE ROOMS (logique pure, sans réseau)
@@ -90,14 +91,26 @@ function creerGestionnaireDeRooms(options) {
         return rooms.get(roomId) || null;
     }
 
-    function ajouterJoueur(room, clientId, name) {
+    function appliquerSkin(joueur, selection) {
+        if (!selection || typeof selection !== "object"
+            || (!Object.prototype.hasOwnProperty.call(selection, "skinId")
+                && !Object.prototype.hasOwnProperty.call(selection, "skinFlag"))) {
+            return;
+        }
+        Object.assign(joueur, sanitizeSkinSelection(selection.skinId, selection.skinFlag));
+    }
+
+    function ajouterJoueur(room, clientId, name, selection) {
         const couleur = couleurDisponible(room);
+        const skin = sanitizeSkinSelection(selection && selection.skinId, selection && selection.skinFlag);
         const joueur = {
             clientId: clientId,
             socketId: null,       /* renseigné par la couche réseau au moment de la connexion */
             playerToken: crypto.randomBytes(24).toString("hex"),
             color:    couleur,
             name:     name || ("Joueur " + couleur),
+            skinId: skin.skinId,
+            skinFlag: skin.skinFlag,
             connected: true
         };
         room.players.push(joueur);
@@ -137,7 +150,7 @@ function creerGestionnaireDeRooms(options) {
     }
 
     /* Crée une room et y place directement son créateur. */
-    function createRoom(hostClientId, hostName) {
+    function createRoom(hostClientId, hostName, skinSelection) {
         const roomId = genererIdentifiantRoom(id => rooms.has(id));
         const createdAt = clock();
         const room = {
@@ -150,13 +163,13 @@ function creerGestionnaireDeRooms(options) {
             hostClientId: null
         };
         rooms.set(roomId, room);
-        const joueur = ajouterJoueur(room, hostClientId, hostName);
+        const joueur = ajouterJoueur(room, hostClientId, hostName, skinSelection);
         room.hostClientId = hostClientId;
         return { ok: true, room: room, player: joueur };
     }
 
     /* Un second joueur (ou plus) rejoint une room existante. */
-    function joinRoom(roomId, clientId, name, playerToken = null) {
+    function joinRoom(roomId, clientId, name, playerToken = null, skinSelection = null) {
         const room = getRoom(roomId);
         if (!room) return fail(ERRORS.ROOM_NOT_FOUND);
 
@@ -169,6 +182,7 @@ function creerGestionnaireDeRooms(options) {
                 return fail(ERRORS.INVALID_PLAYER_TOKEN);
             }
             dejaPresent.connected = true;
+            appliquerSkin(dejaPresent, skinSelection);
             touchRoom(room);
             return { ok: true, room: room, player: dejaPresent, reconnected: true };
         }
@@ -178,7 +192,7 @@ function creerGestionnaireDeRooms(options) {
         const placesPrises = room.players.filter(p => p.connected).length;
         if (placesPrises >= MAX_PLAYERS_PER_ROOM) return fail(ERRORS.ROOM_FULL);
 
-        const joueur = ajouterJoueur(room, clientId, name);
+        const joueur = ajouterJoueur(room, clientId, name, skinSelection);
         touchRoom(room);
         return { ok: true, room: room, player: joueur, reconnected: false };
     }
@@ -243,7 +257,7 @@ function creerGestionnaireDeRooms(options) {
     }
 
     /* Reprise de connexion : même clientId, nouveau socketId, vérifié par playerToken. */
-    function reconnectPlayer(roomId, clientId, newSocketId, playerToken = null) {
+    function reconnectPlayer(roomId, clientId, newSocketId, playerToken = null, skinSelection = null) {
         const room = getRoom(roomId);
         if (!room) return fail(ERRORS.ROOM_NOT_FOUND);
 
@@ -256,6 +270,7 @@ function creerGestionnaireDeRooms(options) {
 
         joueur.connected = true;
         joueur.socketId  = newSocketId;
+        appliquerSkin(joueur, skinSelection);
         touchRoom(room);
         return { ok: true, room: room, player: joueur };
     }

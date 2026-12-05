@@ -51,6 +51,26 @@ const {
     createTokens,
     createInitialState
 } = window.LudoState;
+const { SKIN_CATALOG, FLAG_CATALOG, sanitizeSkinSelection } = window.LudoSkins;
+
+const EQUIPPED_SKIN_KEY = "ludo_equipped_skin_v1";
+let skinOnlineGame = false;
+let skinOnlineRoster = [];
+let skinStorageWarning = null;
+
+function chargerSkinEquipe() {
+    try {
+        const saved = localStorage.getItem(EQUIPPED_SKIN_KEY);
+        const parsed = saved ? JSON.parse(saved) : null;
+        return sanitizeSkinSelection(parsed && parsed.skinId, parsed && parsed.skinFlag);
+    } catch (error) {
+        skinStorageWarning = error;
+        console.error("LUDO — impossible de lire le skin équipé :", error);
+        return sanitizeSkinSelection("classic");
+    }
+}
+
+let equippedSkinSelection = chargerSkinEquipe();
 
 /* ============================================================
    RÈGLES PARTAGÉES
@@ -201,6 +221,12 @@ const rankingModal      = document.getElementById("rankingModal");
 const closeRankingBtn   = document.getElementById("closeRankingBtn");
 const rankingPseudoInput = document.getElementById("rankingPseudoInput");
 const saveRankingPseudoBtn = document.getElementById("saveRankingPseudoBtn");
+const shopModal         = document.getElementById("shopModal");
+const closeShopBtn      = document.getElementById("closeShopBtn");
+const shopPreviewColors = document.getElementById("shopPreviewColors");
+const skinsGrid         = document.getElementById("skinsGrid");
+const shopStatus        = document.getElementById("shopStatus");
+const shopSkinCount     = document.getElementById("shopSkinCount");
 
 
 /* ============================================================
@@ -231,6 +257,7 @@ const autoSixNoMoves = new Set();
    Chaque nouvelle partie l'incrémente : toute animation ou tout
    déplacement lancé par une partie précédente s'interrompt aussitôt. */
 let partieId = 0;
+let movementTrailLayer = null;
 
 function partieActive(id) { return id === partieId; }
 
@@ -239,6 +266,47 @@ function partieActive(id) { return id === partieId; }
 
 function turnOrderForState(state) {
     return state && Array.isArray(state.activePlayers) ? state.activePlayers : PLAYER_ORDER;
+}
+
+function skinPourJoueur(color) {
+    if (skinOnlineGame) {
+        const joueur = skinOnlineRoster.find(player => player.color === color);
+        return sanitizeSkinSelection(joueur && joueur.skinId, joueur && joueur.skinFlag);
+    }
+
+    if (color === selectedPlayerColor) return equippedSkinSelection;
+    if (!estBot(color)) return sanitizeSkinSelection("classic");
+
+    const botsActifs = turnOrderForState(gameState).filter(estBot);
+    const index = botsActifs.indexOf(color);
+    const skinsBots = Object.keys(SKIN_CATALOG).filter(skinId => skinId !== equippedSkinSelection.skinId);
+    const skinId = skinsBots[index % skinsBots.length] || "classic";
+    return sanitizeSkinSelection(skinId, skinId === "flag" ? "BF" : null);
+}
+
+function appliquerSkinElement(element, color) {
+    if (!element || !color) return;
+    const skin = skinPourJoueur(color);
+    element.dataset.color = color;
+    element.dataset.skin = skin.skinId;
+    if (skin.skinFlag) element.dataset.flag = skin.skinFlag;
+    else delete element.dataset.flag;
+}
+
+function appliquerSkinsPlateau() {
+    if (!ludoBoard) return;
+    ludoBoard.querySelectorAll(".home-zone").forEach(element => {
+        appliquerSkinElement(element, element.dataset.color);
+    });
+    ludoBoard.querySelectorAll(".start-cell").forEach(element => {
+        appliquerSkinElement(element, element.dataset.startColor);
+    });
+    ludoBoard.querySelectorAll(".home-path").forEach(element => {
+        appliquerSkinElement(element, element.dataset.homeColor);
+    });
+    ludoBoard.querySelectorAll(".game-token").forEach(element => {
+        appliquerSkinElement(element, element.dataset.color);
+    });
 }
 
 function currentPlayerColor() { return turnOrderForState(gameState)[gameState.currentPlayerIndex]; }
@@ -615,6 +683,7 @@ function createHomeZone(color) {
 
     const zone = document.createElement("div");
     zone.className = "home-zone " + color;
+    zone.dataset.color = color;
     zone.style.gridRow    = (player.baseRow + 1) + " / span 6";
     zone.style.gridColumn = (player.baseCol + 1) + " / span 6";
 
@@ -670,6 +739,7 @@ function createBoard() {
 
     PLAYER_ORDER.forEach(createHomeZone);
     createCenterGoal();
+    appliquerSkinsPlateau();
     renderTokens();
 }
 
@@ -696,6 +766,7 @@ function createTokenElement(token) {
     element.dataset.color      = token.color;
     element.dataset.tokenIndex = token.tokenIndex;
     element.dataset.tokenId    = token.id;
+    appliquerSkinElement(element, token.color);
 
     const body = document.createElement("span");
     body.className = "token " + token.color;
@@ -809,6 +880,40 @@ function captureTokenRects() {
         if (rect.width > 0) rects.set(element.dataset.tokenId, rect);
     });
     return rects;
+}
+
+function emettreTrajectoirePion(token, previousRect) {
+    if (!previousRect || prefersReducedMotion()) return;
+    const element = ludoBoard.querySelector('.game-token[data-token-id="' + token.id + '"]');
+    if (!element) return;
+    const nextRect = element.getBoundingClientRect();
+    if (nextRect.width === 0) return;
+
+    if (!movementTrailLayer) {
+        movementTrailLayer = document.createElement("div");
+        movementTrailLayer.className = "movement-trail-layer";
+        movementTrailLayer.setAttribute("aria-hidden", "true");
+        document.body.appendChild(movementTrailLayer);
+    }
+
+    const dx = nextRect.left - previousRect.left;
+    const dy = nextRect.top - previousRect.top;
+    const skin = sanitizeSkinSelection(element.dataset.skin, element.dataset.flag);
+    const offsets = [-0.16, 0.18, 0.48];
+    offsets.forEach((progress, index) => {
+        const particle = document.createElement("span");
+        particle.className = "skin-trail-particle";
+        particle.dataset.skin = skin.skinId;
+        particle.dataset.color = token.color;
+        if (skin.skinFlag) particle.dataset.flag = skin.skinFlag;
+        particle.style.left = (previousRect.left + previousRect.width / 2 + dx * (0.25 + index * 0.25)) + "px";
+        particle.style.top = (previousRect.top + previousRect.height / 2 + dy * (0.25 + index * 0.25)) + "px";
+        particle.style.setProperty("--trail-dx", (dx * progress) + "px");
+        particle.style.setProperty("--trail-dy", (dy * progress - 5) + "px");
+        movementTrailLayer.appendChild(particle);
+        particle.addEventListener("animationend", () => particle.remove(), { once: true });
+        setTimeout(() => particle.remove(), 400);
+    });
 }
 
 /* Étape 4 : faire glisser les pions qui ont changé de case. */
@@ -956,6 +1061,7 @@ async function animateTokenMovement(token, fromPosition, toPosition, idPartie) {
         setTokenPosition(token, 0);
         renderTokens();
         playFlip(before, BASE_EXIT_MS);
+        emettreTrajectoirePion(token, before.get(token.id));
         animateTokenBody(token.color, token.tokenIndex, "exiting-base", BASE_EXIT_MS);
         await sleep(BASE_EXIT_MS);
         if (!partieActive(idPartie)) return;
@@ -971,6 +1077,7 @@ async function animateTokenMovement(token, fromPosition, toPosition, idPartie) {
         setTokenPosition(token, position);
         renderTokens();
         playFlip(before, MOVE_STEP_MS);
+        emettreTrajectoirePion(token, before.get(token.id));
         animateTokenBody(token.color, token.tokenIndex, "hopping", MOVE_STEP_MS);
         await sleep(MOVE_STEP_MS);
     }
@@ -1715,6 +1822,170 @@ function fermerClassement() {
     rankingModal.setAttribute("aria-hidden", "true");
 }
 
+let shopPreviewColor = "red";
+let shopFlagSelection = "BF";
+
+function definirAttributsSkin(element, skinSelection) {
+    const skin = sanitizeSkinSelection(skinSelection.skinId, skinSelection.skinFlag);
+    element.dataset.skin = skin.skinId;
+    if (skin.skinFlag) element.dataset.flag = skin.skinFlag;
+}
+
+function creerCarteSkin(skinId, skin) {
+    const selection = sanitizeSkinSelection(skinId, skinId === "flag" ? shopFlagSelection : null);
+    const card = document.createElement("article");
+    card.className = "shop-skin-card";
+    card.dataset.skin = selection.skinId;
+    card.dataset.previewColor = shopPreviewColor;
+    if (selection.skinFlag) card.dataset.flag = selection.skinFlag;
+    card.classList.toggle("equipped", equippedSkinSelection.skinId === selection.skinId
+        && equippedSkinSelection.skinFlag === selection.skinFlag);
+
+    const top = document.createElement("div");
+    top.className = "shop-skin-card-top";
+
+    const preview = document.createElement("div");
+    preview.className = "shop-skin-preview";
+    const base = document.createElement("div");
+    base.className = "shop-preview-base";
+    definirAttributsSkin(base, selection);
+    for (let index = 0; index < 4; index++) {
+        const slot = document.createElement("span");
+        slot.className = "shop-preview-slot";
+        base.appendChild(slot);
+    }
+
+    const pawnTrail = document.createElement("div");
+    pawnTrail.className = "shop-preview-pawn-trail";
+    const pawn = document.createElement("span");
+    pawn.className = "shop-preview-pawn";
+    definirAttributsSkin(pawn, selection);
+    const trail = document.createElement("span");
+    trail.className = "shop-preview-trail";
+    definirAttributsSkin(trail, selection);
+    pawnTrail.append(pawn, trail);
+    preview.append(base, pawnTrail);
+
+    const info = document.createElement("div");
+    info.className = "shop-skin-info";
+    const titleRow = document.createElement("div");
+    titleRow.className = "shop-skin-title-row";
+    const title = document.createElement("h3");
+    title.className = "shop-skin-name";
+    title.textContent = skin.name;
+    const rarity = document.createElement("span");
+    rarity.className = "shop-rarity-badge rarity-" + skin.rarityClass;
+    rarity.textContent = skin.rarity;
+    titleRow.append(title, rarity);
+    const description = document.createElement("p");
+    description.className = "shop-skin-description";
+    description.textContent = skin.description;
+    info.append(titleRow, description);
+    top.append(preview, info);
+    card.appendChild(top);
+
+    if (selection.skinId === "flag") {
+        const flagPicker = document.createElement("div");
+        flagPicker.className = "shop-flag-picker";
+        flagPicker.setAttribute("role", "group");
+        flagPicker.setAttribute("aria-label", "Choisir un drapeau");
+        Object.values(FLAG_CATALOG).forEach(flag => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "shop-flag-chip";
+            button.dataset.flagChoice = flag.code;
+            button.setAttribute("aria-pressed", String(flag.code === shopFlagSelection));
+            button.classList.toggle("active", flag.code === shopFlagSelection);
+            button.textContent = flag.emoji + " " + flag.name;
+            button.addEventListener("click", () => {
+                shopFlagSelection = flag.code;
+                renderShop();
+                const nextButton = skinsGrid.querySelector('[data-flag-choice="' + flag.code + '"]');
+                if (nextButton) nextButton.focus();
+            });
+            flagPicker.appendChild(button);
+        });
+        card.appendChild(flagPicker);
+    }
+
+    const footer = document.createElement("div");
+    footer.className = "shop-skin-footer";
+    const includes = document.createElement("span");
+    includes.className = "shop-skin-includes";
+    includes.textContent = skin.includes;
+    const equip = document.createElement("button");
+    equip.type = "button";
+    equip.className = "shop-equip-button";
+    const isEquipped = equippedSkinSelection.skinId === selection.skinId
+        && equippedSkinSelection.skinFlag === selection.skinFlag;
+    equip.textContent = isEquipped ? "Équipé ✓" : "Équiper";
+    equip.disabled = isEquipped;
+    equip.setAttribute("aria-pressed", String(isEquipped));
+    equip.addEventListener("click", () => {
+        try {
+            localStorage.setItem(EQUIPPED_SKIN_KEY, JSON.stringify(selection));
+        } catch (error) {
+            skinStorageWarning = error;
+            console.error("LUDO — impossible d’enregistrer le skin équipé :", error);
+            if (shopStatus) shopStatus.textContent = "Le choix n’a pas pu être enregistré sur cet appareil.";
+            showToast("Skin non enregistré : vérifie les permissions de stockage du navigateur.");
+            return;
+        }
+        equippedSkinSelection = selection;
+        skinStorageWarning = null;
+        if (shopStatus) shopStatus.textContent = skin.name + " équipé pour tes parties locales.";
+        appliquerSkinsPlateau();
+        renderTokens();
+        renderShop();
+    });
+    footer.append(includes, equip);
+    card.appendChild(footer);
+    return card;
+}
+
+function renderShop() {
+    if (!skinsGrid) return;
+    skinsGrid.replaceChildren();
+    Object.entries(SKIN_CATALOG).forEach(([skinId, skin]) => {
+        skinsGrid.appendChild(creerCarteSkin(skinId, skin));
+    });
+    skinsGrid.dataset.previewColor = shopPreviewColor;
+    if (shopSkinCount) shopSkinCount.textContent = Object.keys(SKIN_CATALOG).length + " skins";
+    if (shopPreviewColors) {
+        shopPreviewColors.querySelectorAll(".preview-color-btn").forEach(button => {
+            const active = button.dataset.previewColor === shopPreviewColor;
+            button.classList.toggle("active", active);
+            button.setAttribute("aria-pressed", String(active));
+        });
+    }
+}
+
+function ouvrirBoutique() {
+    if (!shopModal) return;
+    shopPreviewColor = selectedPlayerColor;
+    shopFlagSelection = equippedSkinSelection.skinId === "flag"
+        ? equippedSkinSelection.skinFlag
+        : "BF";
+    renderShop();
+    if (shopStatus) {
+        shopStatus.textContent = skinStorageWarning
+            ? "Le stockage local est indisponible : tu peux voir les skins, mais pas les enregistrer."
+            : "";
+    }
+    shopModal.hidden = false;
+    shopModal.setAttribute("aria-hidden", "false");
+    setActiveNav("navShop");
+    if (closeShopBtn) closeShopBtn.focus();
+}
+
+function fermerBoutique() {
+    if (!shopModal) return;
+    shopModal.hidden = true;
+    shopModal.setAttribute("aria-hidden", "true");
+    setActiveNav("navHome");
+    if (navShop) navShop.focus();
+}
+
 
 /* ============================================================
    21. ÉVÉNEMENTS
@@ -1748,7 +2019,20 @@ document.addEventListener("keydown", function (event) {
     if (event.key === "Escape" && rankingModal && !rankingModal.hidden) fermerClassement();
 });
 if (navEvents)        navEvents.addEventListener("click", () => comingSoon("Les événements"));
-if (navShop)          navShop.addEventListener("click", () => comingSoon("La boutique"));
+if (navShop)          navShop.addEventListener("click", ouvrirBoutique);
+if (closeShopBtn)     closeShopBtn.addEventListener("click", fermerBoutique);
+if (shopModal) shopModal.addEventListener("click", function (event) {
+    if (event.target === shopModal) fermerBoutique();
+});
+if (shopPreviewColors) shopPreviewColors.addEventListener("click", function (event) {
+    const button = event.target.closest("[data-preview-color]");
+    if (!button) return;
+    shopPreviewColor = button.dataset.previewColor;
+    renderShop();
+});
+document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && shopModal && !shopModal.hidden) fermerBoutique();
+});
 if (navLogin)         navLogin.addEventListener("click", () => comingSoon("La connexion"));
 if (navProfile)       navProfile.addEventListener("click", () => comingSoon("Le profil"));
 if (navNotifications) navNotifications.addEventListener("click", () => comingSoon("Les notifications"));
@@ -3173,9 +3457,16 @@ function sauvegarderSessionEnLigne(playerName) {
             roomId: onlineSession.roomId,
             clientId: onlineSession.clientId,
             playerToken: onlineSession.playerToken,
-            playerName: playerName || ""
+            playerName: playerName || "",
+            skinId: equippedSkinSelection.skinId,
+            skinFlag: equippedSkinSelection.skinFlag
         }));
     } catch (_) {}
+}
+
+function actualiserRosterSkins(players) {
+    skinOnlineRoster = Array.isArray(players) ? players : [];
+    if (skinOnlineGame) appliquerSkinsPlateau();
 }
 
 function effacerSessionEnLigne() {
@@ -3413,6 +3704,7 @@ function assurerSocketEnLigne() {
     socket.on("ROOM_CREATED", (room) => {
         if (!room || room.roomId !== onlineSession.roomId) return;
         onlineSession.players = room.players || [];
+        actualiserRosterSkins(onlineSession.players);
         renderOnlineLobby();
     });
 
@@ -3420,6 +3712,7 @@ function assurerSocketEnLigne() {
         if (!room || room.roomId !== onlineSession.roomId) return;
         const previousCount = onlineSession.players.length;
         onlineSession.players = room.players || [];
+        actualiserRosterSkins(onlineSession.players);
         renderOnlineLobby();
         if (onlineSession.warmup && onlineSession.isHost && onlineSession.players.length > previousCount) {
             onlineSession.waitingPlayerArrived = true;
@@ -3433,6 +3726,7 @@ function assurerSocketEnLigne() {
     socket.on("PLAYER_LEFT", (room) => {
         if (!room || room.roomId !== onlineSession.roomId) return;
         onlineSession.players = room.players || [];
+        actualiserRosterSkins(onlineSession.players);
         onlineSession.waitingPlayerArrived = onlineSession.players.length > 1;
         renderOnlineLobby();
         if (onlineSession.active) updatePlayerPanel();
@@ -3441,6 +3735,7 @@ function assurerSocketEnLigne() {
     socket.on("RECONNECTED", (room) => {
         if (!room || room.roomId !== onlineSession.roomId) return;
         onlineSession.players = room.players || [];
+        actualiserRosterSkins(onlineSession.players);
         onlineSession.waitingPlayerArrived = onlineSession.players.length > 1;
         renderOnlineLobby();
         if (onlineSession.active) updatePlayerPanel();
@@ -3448,7 +3743,10 @@ function assurerSocketEnLigne() {
 
     socket.on("PLAYER_DISCONNECTED", (payload) => {
         if (!payload || payload.roomId !== onlineSession.roomId) return;
-        if (payload.room) onlineSession.players = payload.room.players || [];
+        if (payload.room) {
+            onlineSession.players = payload.room.players || [];
+            actualiserRosterSkins(onlineSession.players);
+        }
         if (payload.player) {
             showToast(payload.player.name + " s'est déconnecté.");
             addHistoryEntry(payload.player.color, "<strong>" + escapeHtml(payload.player.name) + "</strong> déconnecté");
@@ -3458,7 +3756,10 @@ function assurerSocketEnLigne() {
 
     socket.on("PLAYER_RECONNECTED", (payload) => {
         if (!payload || payload.roomId !== onlineSession.roomId) return;
-        if (payload.room) onlineSession.players = payload.room.players || [];
+        if (payload.room) {
+            onlineSession.players = payload.room.players || [];
+            actualiserRosterSkins(onlineSession.players);
+        }
         if (payload.player) {
             showToast(payload.player.name + " s'est reconnecté.");
             addHistoryEntry(payload.player.color, "<strong>" + escapeHtml(payload.player.name) + "</strong> reconnecté");
@@ -3478,6 +3779,8 @@ function assurerSocketEnLigne() {
         onlineSession.waitingPlayerArrived = false;
         onlineSession.status = "idle";
         onlineSession.players = [];
+        actualiserRosterSkins([]);
+        skinOnlineGame = false;
         actualiserWaitingRoomPill();
         renderOnlineLobby();
         if (wasWarmup) showToast("La salle a expiré après 5 minutes d'inactivité.");
@@ -3492,6 +3795,10 @@ function assurerSocketEnLigne() {
     socket.on("STATE_RESYNC_AFTER_RECONNECT", (payload) => {
         if (!payload || payload.roomId !== onlineSession.roomId) return;
         if (payload.you) onlineSession.myColor = payload.you.color;
+        if (payload.room) {
+            onlineSession.players = payload.room.players || [];
+            actualiserRosterSkins(onlineSession.players);
+        }
         if (payload.status === "playing" && payload.state) {
             demarrerInterfaceEnLigne(payload.room, payload.state);
             showToast("Partie resynchronisée.");
@@ -3531,6 +3838,8 @@ function demarrerInterfaceEnLigne(room, serverState) {
     onlineSession.warmup = false;
     onlineSession.waitingPlayerArrived = false;
     onlineSession.players = (room && room.players) ? room.players : onlineSession.players;
+    skinOnlineRoster = onlineSession.players;
+    skinOnlineGame = true;
     onlineSession.unreadMessages = 0;
     if (onlineChatMessages && !onlineChatMessages.children.length) {
         const empty = document.createElement("li");
@@ -3671,7 +3980,9 @@ function rejoindreSalle(roomId) {
     socket.emit("ROOM_JOIN", {
         roomId: normalizedRoomId,
         clientId: onlineSession.clientId,
-        name: name
+        name: name,
+        skinId: equippedSkinSelection.skinId,
+        skinFlag: equippedSkinSelection.skinFlag
     }, (res) => {
         if (!res || !res.ok) {
             setLobbyStatus("Impossible de rejoindre : " + (res && res.error ? res.error : "erreur"), true);
@@ -3681,6 +3992,7 @@ function rejoindreSalle(roomId) {
         if (res.you && res.you.playerToken) onlineSession.playerToken = res.you.playerToken;
         onlineSession.myColor = res.you.color;
         onlineSession.players = res.room.players || [];
+        actualiserRosterSkins(onlineSession.players);
         onlineSession.status = res.room.status || "waiting";
         onlineSession.warmup = false;
         onlineSession.waitingPlayerArrived = false;
@@ -3700,6 +4012,7 @@ function demarrerPartieContreBotsEnAttendant() {
     onlineSession.warmup = true;
     onlineSession.status = "waiting";
     onlineSession.active = false;
+    skinOnlineGame = false;
     selectedModeId = "1v1";
     configurerModeAccueil();
     MATCH_CONFIG.gameMode = "local";
@@ -3782,6 +4095,8 @@ function quitterPartieEnLigne() {
     onlineSession.warmup = false;
     onlineSession.waitingPlayerArrived = false;
     onlineSession.unreadMessages = 0;
+    skinOnlineGame = false;
+    actualiserRosterSkins([]);
     MATCH_CONFIG.gameMode = "local";
     actualiserWaitingRoomPill();
     fermerChatEnLigne();
@@ -3829,7 +4144,12 @@ if (createRoomBtn) {
         if (!socket) return;
         const name = (onlinePlayerNameInput && onlinePlayerNameInput.value.trim()) || "Joueur";
         setLobbyStatus("Création de la salle…");
-        socket.emit("ROOM_CREATE", { clientId: onlineSession.clientId, name: name }, (res) => {
+        socket.emit("ROOM_CREATE", {
+            clientId: onlineSession.clientId,
+            name: name,
+            skinId: equippedSkinSelection.skinId,
+            skinFlag: equippedSkinSelection.skinFlag
+        }, (res) => {
             if (!res || !res.ok) {
                 setLobbyStatus("Erreur : " + (res && res.error ? res.error : "création impossible"), true);
                 return;
@@ -3838,6 +4158,7 @@ if (createRoomBtn) {
             onlineSession.playerToken = res.you.playerToken;
             onlineSession.myColor = res.you.color;
             onlineSession.players = res.room.players || [];
+            actualiserRosterSkins(onlineSession.players);
             onlineSession.status = "waiting";
             onlineSession.warmup = false;
             onlineSession.waitingPlayerArrived = false;
@@ -3900,11 +4221,14 @@ if (leaveOnlineRoomBtn) {
     onlineSession.roomId = saved.roomId;
     onlineSession.clientId = saved.clientId || onlineSession.clientId;
     onlineSession.playerToken = saved.playerToken;
+    const savedSkin = sanitizeSkinSelection(saved.skinId, saved.skinFlag);
 
     socket.emit("ROOM_RECONNECT", {
         roomId: saved.roomId,
         clientId: onlineSession.clientId,
-        playerToken: saved.playerToken
+        playerToken: saved.playerToken,
+        skinId: savedSkin.skinId,
+        skinFlag: savedSkin.skinFlag
     }, (res) => {
         if (!res || !res.ok) {
             effacerSessionEnLigne();

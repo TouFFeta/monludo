@@ -78,11 +78,17 @@ async function runE2E() {
         let officialState = null;
 
         await check("ROOM_CREATE et ROOM_JOIN renvoient playerToken privé sans fuite dans PLAYER_JOINED", async () => {
-            const createRes = await emitAck(clientA, "ROOM_CREATE", { clientId: "client-a", name: "Alice" });
+            const createRes = await emitAck(clientA, "ROOM_CREATE", {
+                clientId: "client-a",
+                name: "Alice",
+                skinId: "frost"
+            });
             assert.strictEqual(createRes.ok, true);
             assert.strictEqual(typeof createRes.you.playerToken, "string");
             assert.strictEqual(createRes.you.playerToken.length, 48);
             assert.strictEqual(createRes.you.color, "red");
+            assert.strictEqual(createRes.room.players[0].skinId, "frost");
+            assert.strictEqual(createRes.room.players[0].skinFlag, null);
             roomId = createRes.room.roomId;
             tokenA = createRes.you.playerToken;
 
@@ -99,13 +105,21 @@ async function runE2E() {
             assert.strictEqual("socketId" in listRes.rooms[0], false);
 
             const joinedPromise = waitForEvent(clientA, "PLAYER_JOINED", p => p.players.length === 2);
-            const joinB = await emitAck(clientB, "ROOM_JOIN", { roomId, clientId: "client-b", name: "Bob" });
+            const joinB = await emitAck(clientB, "ROOM_JOIN", {
+                roomId,
+                clientId: "client-b",
+                name: "Bob",
+                skinId: "flag",
+                skinFlag: "ci"
+            });
             assert.strictEqual(joinB.ok, true);
             assert.strictEqual(typeof joinB.you.playerToken, "string");
             assert.strictEqual(joinB.you.color, "blue");
 
             const joinedPayload = await joinedPromise;
             assert.strictEqual("hostClientId" in joinedPayload, false);
+            assert.strictEqual(joinedPayload.players.find(p => p.color === "blue").skinId, "flag");
+            assert.strictEqual(joinedPayload.players.find(p => p.color === "blue").skinFlag, "CI");
             joinedPayload.players.forEach(p => {
                 assert.strictEqual("playerToken" in p, false);
                 assert.strictEqual("socketId" in p, false);
@@ -263,13 +277,19 @@ async function runE2E() {
             const okReconn = await emitAck(clientA2, "ROOM_RECONNECT", {
                 roomId,
                 clientId: "client-a",
-                playerToken: tokenA
+                playerToken: tokenA,
+                skinId: "gold"
             });
             assert.strictEqual(okReconn.ok, true);
             assert.strictEqual(okReconn.you.color, "red");
 
             const [resyncPayload, peerPayload] = await Promise.all([resyncWait, peerWait]);
             assert.strictEqual(resyncPayload.you.color, "red");
+            assert.deepStrictEqual(
+                resyncPayload.room.players.find(p => p.color === "red").skinId,
+                "gold"
+            );
+            assert.strictEqual(resyncPayload.room.players.find(p => p.color === "red").skinFlag, null);
             assert.strictEqual(peerPayload.player.connected, true);
             officialState = resyncPayload.state;
 

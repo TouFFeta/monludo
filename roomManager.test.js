@@ -7,6 +7,7 @@ const {
     COLOR_ORDER,
     ROOM_WAITING_TTL_MS
 } = require("./roomManager");
+const { sanitizeSkinSelection } = require("./shared/skins.js");
 const {
     sanitizeRoomForBroadcast,
     versVueClientPartie,
@@ -29,6 +30,38 @@ function testCase(nom, fn) {
 }
 
 console.log("ROOM MANAGER — tests");
+
+testCase("sanitizeSkinSelection valide skins et drapeaux et replie les valeurs inconnues", () => {
+    assert.deepStrictEqual(sanitizeSkinSelection("FROST"), { skinId: "frost", skinFlag: null });
+    assert.deepStrictEqual(sanitizeSkinSelection("flag", "ci"), { skinId: "flag", skinFlag: "CI" });
+    assert.deepStrictEqual(sanitizeSkinSelection("flag", "XX"), { skinId: "flag", skinFlag: "BF" });
+    assert.deepStrictEqual(sanitizeSkinSelection("__proto__"), { skinId: "classic", skinFlag: null });
+});
+
+testCase("les skins validés sont conservés à la création, à la jonction et à la reconnexion", () => {
+    const gm = creerGestionnaireDeRooms();
+    const created = gm.createRoom("host", "Alice", { skinId: "frost" });
+    assert.strictEqual(created.player.skinId, "frost");
+    assert.strictEqual(created.player.skinFlag, null);
+
+    const joined = gm.joinRoom(created.room.roomId, "guest", "Bob", null, {
+        skinId: "flag",
+        skinFlag: "CI"
+    });
+    assert.strictEqual(joined.player.skinId, "flag");
+    assert.strictEqual(joined.player.skinFlag, "CI");
+
+    gm.markDisconnected(created.room.roomId, "guest");
+    const reconnected = gm.reconnectPlayer(
+        created.room.roomId,
+        "guest",
+        "socket-new",
+        joined.player.playerToken,
+        { skinId: "gold" }
+    );
+    assert.strictEqual(reconnected.player.skinId, "gold");
+    assert.strictEqual(reconnected.player.skinFlag, null);
+});
 
 testCase("createRoom crée une room avec un identifiant LUDO-XXXXX", () => {
     const gm = creerGestionnaireDeRooms();

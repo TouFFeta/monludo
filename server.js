@@ -21,6 +21,7 @@ const crypto = require("crypto");
 const express = require("express");
 const { Server } = require("socket.io");
 const { creerGestionnaireDeRooms } = require("./roomManager");
+const { sanitizeSkinSelection } = require("./shared/skins.js");
 const Game = require("./shared/game.js");
 const { PLAYER_ORDER } = require("./shared/constants.js");
 
@@ -55,12 +56,17 @@ function sanitizeRoomForBroadcast(room) {
     return {
         roomId: room.roomId,
         status: room.status,
-        players: room.players.map(p => ({
-            color: p.color,
-            name: p.name,
-            connected: p.connected,
-            isHost: p.clientId === room.hostClientId
-        })),
+        players: room.players.map(p => {
+            const skin = sanitizeSkinSelection(p.skinId, p.skinFlag);
+            return {
+                color: p.color,
+                name: p.name,
+                connected: p.connected,
+                isHost: p.clientId === room.hostClientId,
+                skinId: skin.skinId,
+                skinFlag: skin.skinFlag
+            };
+        }),
         createdAt: room.createdAt
     };
 }
@@ -379,6 +385,7 @@ function handleRoomReconnect({
     clientId,
     socketId,
     playerToken,
+    skinSelection,
     emitSocket = null,
     emitRoom = null
 }) {
@@ -386,7 +393,10 @@ function handleRoomReconnect({
         return { ok: false, error: "MISSING_FIELDS" };
     }
 
-    const resultat = gestionnaireRooms.reconnectPlayer(roomId, clientId, socketId, playerToken);
+    const skin = skinSelection
+        ? sanitizeSkinSelection(skinSelection.skinId, skinSelection.skinFlag)
+        : null;
+    const resultat = gestionnaireRooms.reconnectPlayer(roomId, clientId, socketId, playerToken, skin);
     if (!resultat.ok) return { ok: false, error: resultat.error };
 
     const { room, player } = resultat;
@@ -438,7 +448,8 @@ io.on("connection", (socket) => {
         const name = payload && payload.name;
         if (!clientId) return callback({ ok: false, error: "CLIENT_ID_REQUIRED" });
 
-        const resultat = gestionnaireRooms.createRoom(clientId, name);
+        const skin = sanitizeSkinSelection(payload && payload.skinId, payload && payload.skinFlag);
+        const resultat = gestionnaireRooms.createRoom(clientId, name, skin);
         gestionnaireRooms.attacherSocket(resultat.room.roomId, clientId, socket.id);
 
         socket.join(resultat.room.roomId);
@@ -460,7 +471,8 @@ io.on("connection", (socket) => {
         const { roomId, clientId, name, playerToken } = payload || {};
         if (!roomId || !clientId) return callback({ ok: false, error: "MISSING_FIELDS" });
 
-        const resultat = gestionnaireRooms.joinRoom(roomId, clientId, name, playerToken);
+        const skin = sanitizeSkinSelection(payload && payload.skinId, payload && payload.skinFlag);
+        const resultat = gestionnaireRooms.joinRoom(roomId, clientId, name, playerToken, skin);
         if (!resultat.ok) return callback(resultat);
 
         gestionnaireRooms.attacherSocket(roomId, clientId, socket.id);
@@ -501,6 +513,7 @@ io.on("connection", (socket) => {
             clientId,
             socketId: socket.id,
             playerToken,
+            skinSelection: sanitizeSkinSelection(payload && payload.skinId, payload && payload.skinFlag),
             emitSocket: (eventName, eventPayload) => socket.emit(eventName, eventPayload),
             emitRoom: (targetRoomId, eventName, eventPayload) => socket.to(targetRoomId).emit(eventName, eventPayload)
         });
