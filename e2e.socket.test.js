@@ -86,6 +86,18 @@ async function runE2E() {
             roomId = createRes.room.roomId;
             tokenA = createRes.you.playerToken;
 
+            const listRes = await emitAck(clientD, "ROOM_LIST", {});
+            assert.strictEqual(listRes.ok, true);
+            assert.deepStrictEqual(listRes.rooms, [{
+                roomId: roomId,
+                hostName: "Alice",
+                playerCount: 1,
+                maxPlayers: 4
+            }]);
+            assert.strictEqual("clientId" in listRes.rooms[0], false);
+            assert.strictEqual("playerToken" in listRes.rooms[0], false);
+            assert.strictEqual("socketId" in listRes.rooms[0], false);
+
             const joinedPromise = waitForEvent(clientA, "PLAYER_JOINED", p => p.players.length === 2);
             const joinB = await emitAck(clientB, "ROOM_JOIN", { roomId, clientId: "client-b", name: "Bob" });
             assert.strictEqual(joinB.ok, true);
@@ -104,6 +116,16 @@ async function runE2E() {
             const joinD = await emitAck(clientD, "ROOM_JOIN", { roomId, clientId: "client-d", name: "Dan" });
             assert.strictEqual(joinC.ok, true);
             assert.strictEqual(joinD.ok, true);
+        });
+
+        await check("GAME_CHAT_MESSAGE est refusé avant le démarrage de la partie", async () => {
+            const waitingChat = await emitAck(clientA, "GAME_CHAT_MESSAGE", {
+                roomId,
+                clientId: "client-a",
+                text: "pas encore en jeu"
+            });
+            assert.strictEqual(waitingChat.ok, false);
+            assert.strictEqual(waitingChat.error, "GAME_NOT_STARTED");
         });
 
         await check("GAME_START refuse un non-hôte et accepte l'hôte avec diffusion GAME_STARTED", async () => {
@@ -131,6 +153,53 @@ async function runE2E() {
             const spoofRoll = await emitAck(clientB, "GAME_ROLL_REQUEST", { roomId, clientId: "client-a" });
             assert.strictEqual(spoofRoll.ok, false);
             assert.strictEqual(spoofRoll.error, "UNAUTHORIZED");
+        });
+
+        await check("GAME_CHAT_MESSAGE nettoie le texte, diffuse aux membres et refuse l'usurpation", async () => {
+            const chatWaitA = waitForEvent(clientA, "GAME_CHAT_MESSAGE");
+            const chatWaitB = waitForEvent(clientB, "GAME_CHAT_MESSAGE");
+            const sent = await emitAck(clientA, "GAME_CHAT_MESSAGE", {
+                roomId,
+                clientId: "client-a",
+                text: "Bonjour <script>alert('x')</script>"
+            });
+            assert.strictEqual(sent.ok, true);
+            const [messageA, messageB] = await Promise.all([chatWaitA, chatWaitB]);
+            assert.deepStrictEqual(messageA, messageB);
+            assert.strictEqual(messageA.senderName, "Alice");
+            assert.strictEqual(messageA.senderColor, "red");
+            assert.strictEqual(messageA.text, "Bonjour alert('x')");
+            assert.ok(Number.isFinite(Date.parse(messageA.timestamp)));
+            assert.strictEqual("playerToken" in messageA, false);
+            assert.strictEqual("socketId" in messageA, false);
+
+            const longMessageWaitA = waitForEvent(clientA, "GAME_CHAT_MESSAGE", p => p.senderName === "Bob");
+            const longMessageWaitB = waitForEvent(clientB, "GAME_CHAT_MESSAGE", p => p.senderName === "Bob");
+            const longMessage = await emitAck(clientB, "GAME_CHAT_MESSAGE", {
+                roomId,
+                clientId: "client-b",
+                text: "x".repeat(240)
+            });
+            assert.strictEqual(longMessage.ok, true);
+            const [longA, longB] = await Promise.all([longMessageWaitA, longMessageWaitB]);
+            assert.deepStrictEqual(longA, longB);
+            assert.strictEqual(longA.text.length, 200);
+
+            const rateLimited = await emitAck(clientB, "GAME_CHAT_MESSAGE", {
+                roomId,
+                clientId: "client-b",
+                text: "trop rapide"
+            });
+            assert.strictEqual(rateLimited.ok, false);
+            assert.strictEqual(rateLimited.error, "CHAT_RATE_LIMITED");
+
+            const spoofedChat = await emitAck(clientC, "GAME_CHAT_MESSAGE", {
+                roomId,
+                clientId: "client-a",
+                text: "message usurpé"
+            });
+            assert.strictEqual(spoofedChat.ok, false);
+            assert.strictEqual(spoofedChat.error, "UNAUTHORIZED");
         });
 
         await check("boucle réelle GAME_ROLL_REQUEST -> GAME_ROLL_RESULT puis GAME_MOVE_REQUEST -> GAME_MOVE_RESULT", async () => {

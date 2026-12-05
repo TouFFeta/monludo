@@ -2,7 +2,11 @@
 
 const assert = require("assert");
 const { createInitialState, setTokenPosition } = require("./shared/state.js");
-const { creerGestionnaireDeRooms, COLOR_ORDER } = require("./roomManager");
+const {
+    creerGestionnaireDeRooms,
+    COLOR_ORDER,
+    ROOM_WAITING_TTL_MS
+} = require("./roomManager");
 const {
     sanitizeRoomForBroadcast,
     versVueClientPartie,
@@ -35,6 +39,54 @@ testCase("createRoom crée une room avec un identifiant LUDO-XXXXX", () => {
     assert.strictEqual(r.room.players.length, 1);
     assert.strictEqual(r.player.color, "red");
     assert.strictEqual(r.player.name, "Alice");
+});
+
+testCase("ROOM_LIST renvoie uniquement des informations publiques sur les rooms waiting", () => {
+    const gm = creerGestionnaireDeRooms();
+    const room = gm.createRoom("secret-client", "Alice").room;
+    gm.joinRoom(room.roomId, "another-secret", "Bob");
+
+    assert.deepStrictEqual(gm.listWaitingRooms(), [{
+        roomId: room.roomId,
+        hostName: "Alice",
+        playerCount: 2,
+        maxPlayers: 4
+    }]);
+});
+
+testCase("ROOM_LIST exclut les rooms waiting déjà pleines", () => {
+    const gm = creerGestionnaireDeRooms();
+    const room = gm.createRoom("host", "Alice").room;
+    ["p2", "p3", "p4"].forEach((id, index) => gm.joinRoom(room.roomId, id, "J" + index));
+    assert.deepStrictEqual(gm.listWaitingRooms(), []);
+});
+
+testCase("une room waiting expire après 5 minutes d'inactivité, l'activité repousse le TTL", () => {
+    let now = 1000;
+    const gm = creerGestionnaireDeRooms({ clock: () => now });
+    const room = gm.createRoom("host", "Alice").room;
+
+    now += ROOM_WAITING_TTL_MS - 1000;
+    assert.deepStrictEqual(gm.expireWaitingRooms(), []);
+    gm.joinRoom(room.roomId, "guest", "Bob");
+
+    now += ROOM_WAITING_TTL_MS - 1;
+    assert.deepStrictEqual(gm.expireWaitingRooms(), []);
+    now += 1;
+    assert.deepStrictEqual(gm.expireWaitingRooms(), [room.roomId]);
+    assert.strictEqual(gm.getRoom(room.roomId), null);
+});
+
+testCase("une room en cours de partie n'expire pas avec le TTL des rooms waiting", () => {
+    let now = 0;
+    const gm = creerGestionnaireDeRooms({ clock: () => now });
+    const room = gm.createRoom("host", "Alice").room;
+    gm.joinRoom(room.roomId, "guest", "Bob");
+    gm.startGame(room.roomId, "host");
+
+    now += ROOM_WAITING_TTL_MS * 2;
+    assert.deepStrictEqual(gm.expireWaitingRooms(), []);
+    assert.strictEqual(gm.getRoom(room.roomId), room);
 });
 
 testCase("deux rooms créées à la suite ont des identifiants différents", () => {

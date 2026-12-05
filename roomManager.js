@@ -30,6 +30,7 @@ const { createInitialState } = require("./shared/state.js");
 const COLOR_ORDER = ["red", "blue", "green", "yellow"];
 
 const MAX_PLAYERS_PER_ROOM = 4;
+const ROOM_WAITING_TTL_MS = 5 * 60 * 1000;
 
 /* Identifiants de room lisibles à voix haute : on retire les
    caractères ambigus (0/O, 1/I) pour éviter les erreurs de
@@ -78,7 +79,8 @@ function couleurDisponible(room) {
    Une instance = un espace mémoire isolé : pratique pour les
    tests (chaque test a son propre store) et pour le serveur
    réel (un seul store partagé par tous les joueurs connectés). */
-function creerGestionnaireDeRooms() {
+function creerGestionnaireDeRooms(options) {
+    const clock = options && typeof options.clock === "function" ? options.clock : Date.now;
     const rooms = new Map();
 
     function ok(room)          { return { ok: true, room: room }; }
@@ -102,15 +104,49 @@ function creerGestionnaireDeRooms() {
         return joueur;
     }
 
+    function touchRoom(room) {
+        room.lastActivityAt = clock();
+    }
+
+    function expireWaitingRooms(now) {
+        const currentTime = Number.isFinite(now) ? now : clock();
+        const expiredRoomIds = [];
+        rooms.forEach((room, roomId) => {
+            if (room.status === "waiting"
+                && currentTime - room.lastActivityAt >= ROOM_WAITING_TTL_MS) {
+                rooms.delete(roomId);
+                expiredRoomIds.push(roomId);
+            }
+        });
+        return expiredRoomIds;
+    }
+
+    function listWaitingRooms() {
+        return Array.from(rooms.values())
+            .filter(room => room.status === "waiting"
+                && room.players.filter(player => player.connected).length < MAX_PLAYERS_PER_ROOM)
+            .map(room => {
+                const host = room.players.find(player => player.clientId === room.hostClientId);
+                return {
+                    roomId: room.roomId,
+                    hostName: host ? host.name : "Hôte",
+                    playerCount: room.players.filter(player => player.connected).length,
+                    maxPlayers: MAX_PLAYERS_PER_ROOM
+                };
+            });
+    }
+
     /* Crée une room et y place directement son créateur. */
     function createRoom(hostClientId, hostName) {
         const roomId = genererIdentifiantRoom(id => rooms.has(id));
+        const createdAt = clock();
         const room = {
             roomId:    roomId,
             status:    "waiting",
             players:   [],
             gameState: null,
-            createdAt: Date.now(),
+            createdAt: createdAt,
+            lastActivityAt: createdAt,
             hostClientId: null
         };
         rooms.set(roomId, room);
@@ -133,6 +169,7 @@ function creerGestionnaireDeRooms() {
                 return fail(ERRORS.INVALID_PLAYER_TOKEN);
             }
             dejaPresent.connected = true;
+            touchRoom(room);
             return { ok: true, room: room, player: dejaPresent, reconnected: true };
         }
 
@@ -142,6 +179,7 @@ function creerGestionnaireDeRooms() {
         if (placesPrises >= MAX_PLAYERS_PER_ROOM) return fail(ERRORS.ROOM_FULL);
 
         const joueur = ajouterJoueur(room, clientId, name);
+        touchRoom(room);
         return { ok: true, room: room, player: joueur, reconnected: false };
     }
 
@@ -155,6 +193,7 @@ function creerGestionnaireDeRooms() {
 
         const wasHost = room.hostClientId === clientId;
         room.players.splice(index, 1);
+        touchRoom(room);
 
         if (room.players.length > 0) {
             const connectedPlayers = room.players.filter(p => p.connected);
@@ -199,6 +238,7 @@ function creerGestionnaireDeRooms() {
 
         joueur.connected = false;
         joueur.socketId  = null;
+        touchRoom(room);
         return { ok: true, room: room, player: joueur };
     }
 
@@ -216,6 +256,7 @@ function creerGestionnaireDeRooms() {
 
         joueur.connected = true;
         joueur.socketId  = newSocketId;
+        touchRoom(room);
         return { ok: true, room: room, player: joueur };
     }
 
@@ -225,6 +266,7 @@ function creerGestionnaireDeRooms() {
         const joueur = room.players.find(p => p.clientId === clientId);
         if (!joueur) return fail(ERRORS.PLAYER_NOT_FOUND);
         joueur.socketId = socketId;
+        touchRoom(room);
         return ok(room);
     }
 
@@ -235,9 +277,15 @@ function creerGestionnaireDeRooms() {
     return {
         createRoom, joinRoom, leaveRoom, startGame,
         markDisconnected, reconnectPlayer, attacherSocket,
-        getRoom, toutesLesRooms,
+        getRoom, toutesLesRooms, listWaitingRooms, expireWaitingRooms,
         ERRORS
     };
 }
 
-module.exports = { creerGestionnaireDeRooms, COLOR_ORDER, MAX_PLAYERS_PER_ROOM, ERRORS };
+module.exports = {
+    creerGestionnaireDeRooms,
+    COLOR_ORDER,
+    MAX_PLAYERS_PER_ROOM,
+    ROOM_WAITING_TTL_MS,
+    ERRORS
+};

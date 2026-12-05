@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=8">
+  <link rel="stylesheet" href="style.css?v=9">
   <link rel="stylesheet" href="style-fix.css?v=7">
 </head>
 <body>
@@ -145,7 +145,13 @@
           <span aria-hidden="true">‹</span><span>Retour</span>
         </button>
         <div id="gameModeLabel" class="mode-label-pill">monludo · Partie locale</div>
-        <button id="restartButton" class="topbar-btn icon-only" type="button" aria-label="Recommencer la partie">↻</button>
+        <div class="topbar-actions">
+          <button id="waitingRoomPill" class="waiting-room-pill" type="button" hidden aria-label="Ouvrir la salle en attente"></button>
+          <button id="onlineChatToggle" class="online-chat-toggle" type="button" hidden aria-expanded="false">
+            <span>Chat</span><span id="chatUnreadBadge" class="chat-unread-badge" hidden aria-label="Nouveaux messages">0</span>
+          </button>
+          <button id="restartButton" class="topbar-btn icon-only" type="button" aria-label="Recommencer la partie">↻</button>
+        </div>
       </header>
 
       <div class="game-layout">
@@ -232,6 +238,19 @@
     </section>
   </div>
 
+  <aside id="onlineChatPanel" class="online-chat-panel" hidden aria-label="Chat écrit de la partie">
+    <header class="online-chat-header">
+      <div><span class="modal-kicker">CHAT ÉCRIT</span><strong>Messages de la partie</strong></div>
+      <button id="closeOnlineChatBtn" class="modal-close-btn" type="button" aria-label="Fermer le chat">×</button>
+    </header>
+    <ol id="onlineChatMessages" class="online-chat-messages" role="log" aria-live="polite" aria-relevant="additions"></ol>
+    <form id="onlineChatForm" class="online-chat-form">
+      <label class="sr-only" for="onlineChatInput">Écrire un message</label>
+      <input id="onlineChatInput" class="online-input" type="text" maxlength="200" autocomplete="off" placeholder="Écrire un message…">
+      <button class="btn-primary-ruby" type="submit">Envoyer</button>
+    </form>
+  </aside>
+
   <div id="winnerOverlay" class="winner-overlay" hidden aria-hidden="true">
     <section class="winner-card" role="dialog" aria-labelledby="winnerName">
       <div class="winner-medal" aria-hidden="true">🏆</div>
@@ -258,6 +277,16 @@
           <input id="joinRoomCodeInput" class="online-input" type="text" maxlength="12" placeholder="Code (ex. LUDO-A7K29)" aria-label="Code de la salle">
           <button type="button" class="ghost-button" id="joinRoomBtn">Rejoindre</button>
         </div>
+        <section class="room-browser" aria-label="Salles disponibles">
+          <div class="room-browser-heading">
+            <strong>Rejoindre une salle ouverte</strong>
+            <button type="button" id="refreshRoomsBtn" class="ghost-button">Rafraîchir</button>
+          </div>
+          <label class="sr-only" for="roomSearchInput">Rechercher par code ou pseudo de l'hôte</label>
+          <input id="roomSearchInput" class="online-input" type="search" placeholder="Rechercher par code ou hôte">
+          <p id="roomListStatus" class="room-list-status" aria-live="polite">Chargement des salles…</p>
+          <ul id="availableRoomsList" class="available-rooms-list"></ul>
+        </section>
       </div>
       <div id="onlineLobbyWaitView" class="online-lobby-section" hidden>
         <div class="online-room-code-box">
@@ -268,6 +297,7 @@
         <ul id="onlinePlayersList" class="online-players-list"></ul>
         <div class="online-actions-row">
           <button type="button" class="btn-primary-ruby" id="startOnlineGameBtn" disabled hidden>Démarrer la partie</button>
+          <button type="button" class="ghost-button" id="startWarmupGameBtn" hidden>Jouer contre des bots en attendant</button>
           <button type="button" class="ghost-button" id="leaveOnlineRoomBtn">Quitter la salle</button>
         </div>
       </div>
@@ -313,6 +343,6 @@
   <script src="shared/turn.js?v=1"></script>
   <script src="shared/game.js?v=1"></script>
   <script src="/socket.io/socket.io.js"></script>
-  <script src="script.js?v=14"></script>
+  <script src="script.js?v=15"></script>
 </body>
 </html>

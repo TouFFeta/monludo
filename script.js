@@ -3114,6 +3114,21 @@ const onlinePlayersList     = document.getElementById("onlinePlayersList");
 const startOnlineGameBtn    = document.getElementById("startOnlineGameBtn");
 const leaveOnlineRoomBtn    = document.getElementById("leaveOnlineRoomBtn");
 const onlineLobbyStatus     = document.getElementById("onlineLobbyStatus");
+const roomSearchInput       = document.getElementById("roomSearchInput");
+const refreshRoomsBtn       = document.getElementById("refreshRoomsBtn");
+const roomListStatus        = document.getElementById("roomListStatus");
+const availableRoomsList    = document.getElementById("availableRoomsList");
+const startWarmupGameBtn    = document.getElementById("startWarmupGameBtn");
+const waitingRoomPill       = document.getElementById("waitingRoomPill");
+const onlineChatToggle      = document.getElementById("onlineChatToggle");
+const chatUnreadBadge       = document.getElementById("chatUnreadBadge");
+const onlineChatPanel       = document.getElementById("onlineChatPanel");
+const closeOnlineChatBtn    = document.getElementById("closeOnlineChatBtn");
+const onlineChatMessages    = document.getElementById("onlineChatMessages");
+const onlineChatForm        = document.getElementById("onlineChatForm");
+const onlineChatInput       = document.getElementById("onlineChatInput");
+
+let roomsDisponibles = [];
 
 function escapeHtml(text) {
     return String(text || "")
@@ -3145,7 +3160,10 @@ const onlineSession = {
     isHost: false,
     socket: null,
     status: "idle",
-    players: []
+    players: [],
+    warmup: false,
+    waitingPlayerArrived: false,
+    unreadMessages: 0
 };
 
 function sauvegarderSessionEnLigne(playerName) {
@@ -3179,6 +3197,144 @@ function setLobbyStatus(message, isError) {
     onlineLobbyStatus.classList.toggle("error", Boolean(isError));
 }
 
+function actualiserWaitingRoomPill() {
+    if (!waitingRoomPill) return;
+    const waiting = onlineSession.warmup && Boolean(onlineSession.roomId);
+    waitingRoomPill.hidden = !waiting;
+    if (!waiting) return;
+    const playerCount = onlineSession.players.length;
+    const arrived = onlineSession.waitingPlayerArrived && playerCount > 1;
+    waitingRoomPill.textContent = "Salle " + onlineSession.roomId + " (" + playerCount + "/4) · "
+        + (arrived ? "Joueur arrivé — ouvrir" : "En attente — ouvrir");
+    waitingRoomPill.setAttribute("aria-label", waitingRoomPill.textContent);
+}
+
+function actualiserChatToggle() {
+    const enabled = onlineSession.active;
+    if (onlineChatToggle) onlineChatToggle.hidden = !enabled;
+    if (!enabled && onlineChatPanel) onlineChatPanel.hidden = true;
+    if (onlineChatToggle) {
+        onlineChatToggle.setAttribute("aria-expanded", String(Boolean(onlineChatPanel && !onlineChatPanel.hidden)));
+    }
+    if (chatUnreadBadge) {
+        chatUnreadBadge.hidden = !enabled || onlineSession.unreadMessages === 0;
+        chatUnreadBadge.textContent = onlineSession.unreadMessages > 9
+            ? "9+"
+            : String(onlineSession.unreadMessages);
+    }
+}
+
+function fermerChatEnLigne() {
+    if (onlineChatPanel) onlineChatPanel.hidden = true;
+    actualiserChatToggle();
+}
+
+function basculerChatEnLigne() {
+    if (!onlineSession.active || !onlineChatPanel) return;
+    onlineChatPanel.hidden = !onlineChatPanel.hidden;
+    if (!onlineChatPanel.hidden) {
+        onlineSession.unreadMessages = 0;
+        if (onlineChatMessages) onlineChatMessages.scrollTop = onlineChatMessages.scrollHeight;
+        if (onlineChatInput) onlineChatInput.focus();
+    }
+    actualiserChatToggle();
+}
+
+function ajouterMessageChat(message) {
+    if (!onlineChatMessages) return;
+    const emptyMessage = onlineChatMessages.querySelector(".online-chat-empty");
+    if (emptyMessage) emptyMessage.remove();
+
+    const item = document.createElement("li");
+    item.className = "online-chat-message";
+    if (message.senderColor === onlineSession.myColor) item.classList.add("own-message");
+
+    const meta = document.createElement("div");
+    meta.className = "online-chat-message-meta";
+    const sender = document.createElement("strong");
+    sender.textContent = message.senderName || "Joueur";
+    const time = document.createElement("time");
+    const messageDate = new Date(message.timestamp);
+    time.textContent = Number.isNaN(messageDate.getTime())
+        ? ""
+        : messageDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    meta.append(sender, time);
+
+    const text = document.createElement("p");
+    text.className = "online-chat-message-text";
+    text.textContent = message.text;
+    item.append(meta, text);
+    onlineChatMessages.appendChild(item);
+    while (onlineChatMessages.children.length > 100) {
+        onlineChatMessages.firstElementChild.remove();
+    }
+    onlineChatMessages.scrollTop = onlineChatMessages.scrollHeight;
+
+    if (onlineChatPanel && onlineChatPanel.hidden) {
+        onlineSession.unreadMessages += 1;
+        actualiserChatToggle();
+    }
+}
+
+function afficherRoomsDisponibles() {
+    if (!availableRoomsList) return;
+    const query = roomSearchInput ? roomSearchInput.value.trim().toLocaleLowerCase() : "";
+    const filteredRooms = roomsDisponibles.filter(room =>
+        room.roomId.toLocaleLowerCase().includes(query)
+        || room.hostName.toLocaleLowerCase().includes(query)
+    );
+    availableRoomsList.replaceChildren();
+
+    filteredRooms.forEach(room => {
+        const item = document.createElement("li");
+        item.className = "available-room-item";
+        const info = document.createElement("div");
+        info.className = "available-room-info";
+        const code = document.createElement("strong");
+        code.className = "available-room-code";
+        code.textContent = room.roomId;
+        const host = document.createElement("span");
+        host.className = "available-room-host";
+        host.textContent = room.hostName + " · " + room.playerCount + "/" + room.maxPlayers;
+        info.append(code, host);
+
+        const joinButton = document.createElement("button");
+        joinButton.type = "button";
+        joinButton.className = "ghost-button";
+        joinButton.textContent = "Rejoindre";
+        joinButton.addEventListener("click", () => rejoindreSalle(room.roomId));
+        item.append(info, joinButton);
+        availableRoomsList.appendChild(item);
+    });
+
+    if (roomListStatus) {
+        if (filteredRooms.length) {
+            roomListStatus.textContent = filteredRooms.length + " salle(s) disponible(s).";
+        } else if (query && roomsDisponibles.length) {
+            roomListStatus.textContent = "Aucune salle ne correspond à la recherche.";
+        } else {
+            roomListStatus.textContent = "Aucune salle ouverte pour le moment.";
+        }
+    }
+}
+
+function rafraichirRoomsDisponibles() {
+    const socket = assurerSocketEnLigne();
+    if (!socket) return;
+    if (roomListStatus) roomListStatus.textContent = "Recherche des salles…";
+    socket.emit("ROOM_LIST", {}, (result) => {
+        if (!result || !result.ok || !Array.isArray(result.rooms)) {
+            if (roomListStatus) roomListStatus.textContent = "Impossible de charger les salles.";
+            return;
+        }
+        roomsDisponibles = result.rooms.filter(room =>
+            room && typeof room.roomId === "string" && typeof room.hostName === "string"
+                && Number.isInteger(room.playerCount) && Number.isInteger(room.maxPlayers)
+        );
+        afficherRoomsDisponibles();
+    });
+}
+
 function ouvrirLobbyEnLigne() {
     if (!onlineLobbyModal) return;
     onlineLobbyModal.hidden = false;
@@ -3189,11 +3345,13 @@ function ouvrirLobbyEnLigne() {
         setLobbyStatus("");
     }
     renderOnlineLobby();
+    if (!onlineSession.roomId) rafraichirRoomsDisponibles();
 }
 
 function fermerLobbyEnLigne() {
     if (!onlineLobbyModal) return;
-    if (openOnlineLobbyBtn) openOnlineLobbyBtn.focus();
+    if (onlineSession.warmup && waitingRoomPill) waitingRoomPill.focus();
+    else if (openOnlineLobbyBtn) openOnlineLobbyBtn.focus();
     onlineLobbyModal.hidden = true;
     onlineLobbyModal.setAttribute("aria-hidden", "true");
 }
@@ -3229,6 +3387,13 @@ function renderOnlineLobby() {
         startOnlineGameBtn.hidden = !onlineSession.isHost;
         startOnlineGameBtn.disabled = !onlineSession.isHost || onlineSession.players.length < 2;
     }
+    if (startWarmupGameBtn) {
+        startWarmupGameBtn.hidden = !onlineSession.isHost;
+        startWarmupGameBtn.disabled = !onlineSession.isHost
+            || onlineSession.status === "playing"
+            || onlineSession.players.length > 1;
+    }
+    actualiserWaitingRoomPill();
 }
 
 function assurerSocketEnLigne() {
@@ -3253,14 +3418,22 @@ function assurerSocketEnLigne() {
 
     socket.on("PLAYER_JOINED", (room) => {
         if (!room || room.roomId !== onlineSession.roomId) return;
+        const previousCount = onlineSession.players.length;
         onlineSession.players = room.players || [];
         renderOnlineLobby();
+        if (onlineSession.warmup && onlineSession.isHost && onlineSession.players.length > previousCount) {
+            onlineSession.waitingPlayerArrived = true;
+            actualiserWaitingRoomPill();
+            const joinedPlayer = onlineSession.players[onlineSession.players.length - 1];
+            showToast((joinedPlayer ? joinedPlayer.name : "Un joueur") + " a rejoint la salle. Ouvre-la pour démarrer.");
+        }
         if (onlineSession.active) updatePlayerPanel();
     });
 
     socket.on("PLAYER_LEFT", (room) => {
         if (!room || room.roomId !== onlineSession.roomId) return;
         onlineSession.players = room.players || [];
+        onlineSession.waitingPlayerArrived = onlineSession.players.length > 1;
         renderOnlineLobby();
         if (onlineSession.active) updatePlayerPanel();
     });
@@ -3268,6 +3441,7 @@ function assurerSocketEnLigne() {
     socket.on("RECONNECTED", (room) => {
         if (!room || room.roomId !== onlineSession.roomId) return;
         onlineSession.players = room.players || [];
+        onlineSession.waitingPlayerArrived = onlineSession.players.length > 1;
         renderOnlineLobby();
         if (onlineSession.active) updatePlayerPanel();
     });
@@ -3290,6 +3464,24 @@ function assurerSocketEnLigne() {
             addHistoryEntry(payload.player.color, "<strong>" + escapeHtml(payload.player.name) + "</strong> reconnecté");
         }
         if (onlineSession.active) updatePlayerPanel();
+    });
+
+    socket.on("ROOM_EXPIRED", (payload) => {
+        if (!payload || payload.roomId !== onlineSession.roomId) return;
+        const wasWarmup = onlineSession.warmup;
+        effacerSessionEnLigne();
+        onlineSession.roomId = null;
+        onlineSession.playerToken = null;
+        onlineSession.myColor = null;
+        onlineSession.isHost = false;
+        onlineSession.warmup = false;
+        onlineSession.waitingPlayerArrived = false;
+        onlineSession.status = "idle";
+        onlineSession.players = [];
+        actualiserWaitingRoomPill();
+        renderOnlineLobby();
+        if (wasWarmup) showToast("La salle a expiré après 5 minutes d'inactivité.");
+        else setLobbyStatus("Cette salle a expiré après 5 minutes d'inactivité.", true);
     });
 
     socket.on("GAME_STARTED", (payload) => {
@@ -3319,6 +3511,11 @@ function assurerSocketEnLigne() {
         appliquerResultatMoveServeur(payload);
     });
 
+    socket.on("GAME_CHAT_MESSAGE", (payload) => {
+        if (!payload || payload.roomId !== onlineSession.roomId || !onlineSession.active) return;
+        ajouterMessageChat(payload);
+    });
+
     return socket;
 }
 
@@ -3331,7 +3528,19 @@ function demarrerInterfaceEnLigne(room, serverState) {
 
     onlineSession.active = true;
     onlineSession.status = "playing";
+    onlineSession.warmup = false;
+    onlineSession.waitingPlayerArrived = false;
     onlineSession.players = (room && room.players) ? room.players : onlineSession.players;
+    onlineSession.unreadMessages = 0;
+    if (onlineChatMessages && !onlineChatMessages.children.length) {
+        const empty = document.createElement("li");
+        empty.className = "online-chat-empty";
+        empty.textContent = "Aucun message pour le moment.";
+        onlineChatMessages.appendChild(empty);
+    }
+    actualiserWaitingRoomPill();
+    fermerChatEnLigne();
+    actualiserChatToggle();
 
     gameState = createInitialState();
     synchroniserEtatDepuisMoteur(serverState);
@@ -3448,6 +3657,68 @@ function envoyerMoveEnLigne(tokenIndex, targetPosition) {
     });
 }
 
+function rejoindreSalle(roomId) {
+    const socket = assurerSocketEnLigne();
+    if (!socket) return;
+    const normalizedRoomId = String(roomId || "").trim().toUpperCase();
+    const name = (onlinePlayerNameInput && onlinePlayerNameInput.value.trim()) || "Joueur";
+    if (!normalizedRoomId) {
+        setLobbyStatus("Entre un code de salle.", true);
+        return;
+    }
+
+    setLobbyStatus("Connexion à la salle…");
+    socket.emit("ROOM_JOIN", {
+        roomId: normalizedRoomId,
+        clientId: onlineSession.clientId,
+        name: name
+    }, (res) => {
+        if (!res || !res.ok) {
+            setLobbyStatus("Impossible de rejoindre : " + (res && res.error ? res.error : "erreur"), true);
+            return;
+        }
+        onlineSession.roomId = res.room.roomId;
+        if (res.you && res.you.playerToken) onlineSession.playerToken = res.you.playerToken;
+        onlineSession.myColor = res.you.color;
+        onlineSession.players = res.room.players || [];
+        onlineSession.status = res.room.status || "waiting";
+        onlineSession.warmup = false;
+        onlineSession.waitingPlayerArrived = false;
+        sauvegarderSessionEnLigne(name);
+        viderChatEnLigne();
+        setLobbyStatus("Salle rejointe !");
+        renderOnlineLobby();
+    });
+}
+
+function demarrerPartieContreBotsEnAttendant() {
+    if (!onlineSession.roomId || !onlineSession.isHost || !onlineSession.socket
+        || !onlineSession.socket.connected) {
+        setLobbyStatus("Seul l'hôte connecté peut lancer une partie d'attente.", true);
+        return;
+    }
+    onlineSession.warmup = true;
+    onlineSession.status = "waiting";
+    onlineSession.active = false;
+    selectedModeId = "1v1";
+    configurerModeAccueil();
+    MATCH_CONFIG.gameMode = "local";
+    fermerLobbyEnLigne();
+    actualiserWaitingRoomPill();
+    showGameScreen("1v1");
+}
+
+function viderChatEnLigne() {
+    if (!onlineChatMessages) return;
+    onlineChatMessages.replaceChildren();
+    const empty = document.createElement("li");
+    empty.className = "online-chat-empty";
+    empty.textContent = "Aucun message pour le moment.";
+    onlineChatMessages.appendChild(empty);
+    onlineSession.unreadMessages = 0;
+    actualiserChatToggle();
+}
+
 async function appliquerResultatMoveServeur(payload) {
     const idPartie = partieId;
     const color = payload.playerColor;
@@ -3508,7 +3779,13 @@ function quitterPartieEnLigne() {
     onlineSession.isHost = false;
     onlineSession.status = "idle";
     onlineSession.players = [];
+    onlineSession.warmup = false;
+    onlineSession.waitingPlayerArrived = false;
+    onlineSession.unreadMessages = 0;
     MATCH_CONFIG.gameMode = "local";
+    actualiserWaitingRoomPill();
+    fermerChatEnLigne();
+    actualiserChatToggle();
     if (restartButton) restartButton.hidden = false;
     if (newGameButton) newGameButton.hidden = false;
     showHomeScreen();
@@ -3516,6 +3793,35 @@ function quitterPartieEnLigne() {
 
 if (openOnlineLobbyBtn) openOnlineLobbyBtn.addEventListener("click", ouvrirLobbyEnLigne);
 if (closeOnlineLobbyBtn) closeOnlineLobbyBtn.addEventListener("click", fermerLobbyEnLigne);
+if (refreshRoomsBtn) refreshRoomsBtn.addEventListener("click", rafraichirRoomsDisponibles);
+if (roomSearchInput) roomSearchInput.addEventListener("input", afficherRoomsDisponibles);
+if (startWarmupGameBtn) startWarmupGameBtn.addEventListener("click", demarrerPartieContreBotsEnAttendant);
+if (waitingRoomPill) waitingRoomPill.addEventListener("click", ouvrirLobbyEnLigne);
+if (onlineChatToggle) onlineChatToggle.addEventListener("click", basculerChatEnLigne);
+if (closeOnlineChatBtn) closeOnlineChatBtn.addEventListener("click", fermerChatEnLigne);
+document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && onlineChatPanel && !onlineChatPanel.hidden) fermerChatEnLigne();
+});
+if (onlineChatForm) onlineChatForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    const text = onlineChatInput ? onlineChatInput.value.trim() : "";
+    if (!text || !onlineSession.active || !onlineSession.socket || !onlineSession.roomId) return;
+
+    const submitButton = onlineChatForm.querySelector('button[type="submit"]');
+    if (submitButton) submitButton.disabled = true;
+    onlineSession.socket.emit("GAME_CHAT_MESSAGE", {
+        roomId: onlineSession.roomId,
+        clientId: onlineSession.clientId,
+        text: text
+    }, (result) => {
+        if (submitButton) submitButton.disabled = false;
+        if (!result || !result.ok) {
+            showToast("Message non envoyé : " + (result && result.error ? result.error : "erreur réseau"));
+            return;
+        }
+        if (onlineChatInput) onlineChatInput.value = "";
+    });
+});
 
 if (createRoomBtn) {
     createRoomBtn.addEventListener("click", function () {
@@ -3532,7 +3838,11 @@ if (createRoomBtn) {
             onlineSession.playerToken = res.you.playerToken;
             onlineSession.myColor = res.you.color;
             onlineSession.players = res.room.players || [];
+            onlineSession.status = "waiting";
+            onlineSession.warmup = false;
+            onlineSession.waitingPlayerArrived = false;
             sauvegarderSessionEnLigne(name);
+            viderChatEnLigne();
             setLobbyStatus("Salle créée ! Partage le code à tes adversaires.");
             renderOnlineLobby();
         });
@@ -3541,28 +3851,8 @@ if (createRoomBtn) {
 
 if (joinRoomBtn) {
     joinRoomBtn.addEventListener("click", function () {
-        const socket = assurerSocketEnLigne();
-        if (!socket) return;
         const roomId = joinRoomCodeInput ? joinRoomCodeInput.value.trim().toUpperCase() : "";
-        const name = (onlinePlayerNameInput && onlinePlayerNameInput.value.trim()) || "Joueur";
-        if (!roomId) {
-            setLobbyStatus("Entre un code de salle.", true);
-            return;
-        }
-        setLobbyStatus("Connexion à la salle…");
-        socket.emit("ROOM_JOIN", { roomId: roomId, clientId: onlineSession.clientId, name: name }, (res) => {
-            if (!res || !res.ok) {
-                setLobbyStatus("Impossible de rejoindre : " + (res && res.error ? res.error : "erreur"), true);
-                return;
-            }
-            onlineSession.roomId = res.room.roomId;
-            if (res.you && res.you.playerToken) onlineSession.playerToken = res.you.playerToken;
-            onlineSession.myColor = res.you.color;
-            onlineSession.players = res.room.players || [];
-            sauvegarderSessionEnLigne(name);
-            setLobbyStatus("Salle rejointe !");
-            renderOnlineLobby();
-        });
+        rejoindreSalle(roomId);
     });
 }
 

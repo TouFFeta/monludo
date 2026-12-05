@@ -40,6 +40,8 @@ const io = new Server(httpServer, {
 
 const gestionnaireRooms = creerGestionnaireDeRooms();
 const roomLocks = new Map();
+const chatMessageTimestamps = new WeakMap();
+const CHAT_COOLDOWN_MS = 800;
 
 function defaultRandomInt(min, max) {
     return crypto.randomInt(min, max);
@@ -95,6 +97,30 @@ function getPlayerInRoom(room, clientId) {
     if (!room || !clientId) return null;
     return room.players.find(p => p.clientId === clientId) || null;
 }
+
+function nettoyerTexteChat(value) {
+    if (typeof value !== "string") return "";
+    return value
+        .replace(/[\u0000-\u001f\u007f]/g, " ")
+        .replace(/<[^>]*>/g, "")
+        .replace(/[<>]/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 200);
+}
+
+function expirerRoomsAttente() {
+    const expiredRoomIds = gestionnaireRooms.expireWaitingRooms();
+    expiredRoomIds.forEach(roomId => {
+        io.to(roomId).emit("ROOM_EXPIRED", { roomId: roomId });
+        io.in(roomId).socketsLeave(roomId);
+        roomLocks.delete(roomId);
+    });
+    return expiredRoomIds;
+}
+
+const roomExpiryInterval = setInterval(expirerRoomsAttente, 15 * 1000);
+if (typeof roomExpiryInterval.unref === "function") roomExpiryInterval.unref();
 
 function handleGameRollRequest({
     gestionnaireRooms,
@@ -407,6 +433,7 @@ function versVueClientPartie(room) {
 io.on("connection", (socket) => {
 
     socket.on("ROOM_CREATE", (payload, callback) => {
+        expirerRoomsAttente();
         const clientId = payload && payload.clientId;
         const name = payload && payload.name;
         if (!clientId) return callback({ ok: false, error: "CLIENT_ID_REQUIRED" });
@@ -423,7 +450,13 @@ io.on("connection", (socket) => {
         io.to(resultat.room.roomId).emit("ROOM_CREATED", vue);
     });
 
+    socket.on("ROOM_LIST", (_payload, callback) => {
+        expirerRoomsAttente();
+        if (callback) callback({ ok: true, rooms: gestionnaireRooms.listWaitingRooms() });
+    });
+
     socket.on("ROOM_JOIN", (payload, callback) => {
+        expirerRoomsAttente();
         const { roomId, clientId, name, playerToken } = payload || {};
         if (!roomId || !clientId) return callback({ ok: false, error: "MISSING_FIELDS" });
 
@@ -455,6 +488,7 @@ io.on("connection", (socket) => {
     });
 
     socket.on("ROOM_RECONNECT", (payload, callback) => {
+        expirerRoomsAttente();
         const { roomId, clientId, playerToken } = payload || {};
         if (!roomId || !clientId || !playerToken) {
             if (callback) callback({ ok: false, error: "MISSING_FIELDS" });
@@ -484,6 +518,7 @@ io.on("connection", (socket) => {
     });
 
     socket.on("ROOM_LEAVE", (payload, callback) => {
+        expirerRoomsAttente();
         const { roomId, clientId } = payload || {};
         const resultat = handleRoomLeaveRequest({
             gestionnaireRooms,
@@ -501,6 +536,7 @@ io.on("connection", (socket) => {
     });
 
     socket.on("GAME_START", (payload, callback) => {
+        expirerRoomsAttente();
         const { roomId, clientId } = payload || {};
         const resultat = handleGameStartRequest({
             gestionnaireRooms,
@@ -511,6 +547,61 @@ io.on("connection", (socket) => {
             emitRoom: (targetRoomId, eventName, eventPayload) => io.to(targetRoomId).emit(eventName, eventPayload)
         });
         if (callback) callback(resultat);
+    });
+
+    socket.on("GAME_CHAT_MESSAGE", (payload, callback) => {
+        const { roomId, clientId } = payload || {};
+        if (!roomId || !clientId) {
+            if (callback) callback({ ok: false, error: "MISSING_FIELDS" });
+            return;
+        }
+
+        const room = gestionnaireRooms.getRoom(roomId);
+        if (!room) {
+            if (callback) callback({ ok: false, error: "ROOM_NOT_FOUND" });
+            return;
+        }
+        const player = getPlayerInRoom(room, clientId);
+        if (!player) {
+            if (callback) callback({ ok: false, error: "PLAYER_NOT_IN_ROOM" });
+            return;
+        }
+        if (!verifySocketSession({ room, clientId, player, socket })) {
+            if (callback) callback({ ok: false, error: "UNAUTHORIZED" });
+            return;
+        }
+        if (!player.connected) {
+            if (callback) callback({ ok: false, error: "PLAYER_DISCONNECTED" });
+            return;
+        }
+        if (room.status !== "playing") {
+            if (callback) callback({ ok: false, error: "GAME_NOT_STARTED" });
+            return;
+        }
+
+        const text = nettoyerTexteChat(payload.text);
+        if (!text) {
+            if (callback) callback({ ok: false, error: "EMPTY_MESSAGE" });
+            return;
+        }
+
+        const now = Date.now();
+        const previousMessageAt = chatMessageTimestamps.get(socket);
+        if (previousMessageAt !== undefined && now - previousMessageAt < CHAT_COOLDOWN_MS) {
+            if (callback) callback({ ok: false, error: "CHAT_RATE_LIMITED" });
+            return;
+        }
+        chatMessageTimestamps.set(socket, now);
+
+        const message = {
+            roomId: room.roomId,
+            senderName: String(player.name || "Joueur").slice(0, 20),
+            senderColor: player.color,
+            text: text,
+            timestamp: new Date(now).toISOString()
+        };
+        io.to(room.roomId).emit("GAME_CHAT_MESSAGE", message);
+        if (callback) callback({ ok: true });
     });
 
     socket.on("GAME_ROLL_REQUEST", (payload, callback) => {
@@ -566,6 +657,7 @@ io.on("connection", (socket) => {
         const { roomId, clientId } = socket.data || {};
         if (!roomId || !clientId) return;
 
+        expirerRoomsAttente();
         handlePlayerDisconnect({
             gestionnaireRooms,
             roomId,
@@ -592,6 +684,8 @@ module.exports = {
     handleGameMoveRequest,
     handlePlayerDisconnect,
     handleRoomReconnect,
+    nettoyerTexteChat,
+    expirerRoomsAttente,
     versVueClient,
     versVueClientPartie
 };
