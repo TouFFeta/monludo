@@ -309,5 +309,34 @@ test("le coup sélectionné par le bot est légal et appliqué au pion attendu",
     assert.strictEqual(R.getToken(result.state, "green", choice.tokenIndex).position, choice.to);
 });
 
+test("les trois difficultés peuvent choisir des coups différents", () => {
+    const state = S.createInitialState();
+    [[0, 20], [1, 11], [2, 30]].forEach(([index, position]) => {
+        S.setTokenPosition(R.getToken(state, "red", index), position);
+    });
+    [
+        ["green", 0, 5], ["green", 1, 20],
+        ["blue", 0, 27], ["blue", 3, 7], ["yellow", 1, 15]
+    ].forEach(([color, index, position]) => {
+        S.setTokenPosition(R.getToken(state, color, index), position);
+    });
+
+    const originalRandom = Math.random;
+    try {
+        Math.random = () => 0.01;
+        const choices = [
+            Bot.chooseBotMove(state, "red", 5, C.BOT_LEVELS.EASY),
+            Bot.chooseBotMove(state, "red", 5, C.BOT_LEVELS.NORMAL),
+            Bot.chooseBotMove(state, "red", 5, C.BOT_LEVELS.HARD)
+        ];
+        assert.deepStrictEqual(choices.map(choice => choice.tokenIndex), [2, 0, 1]);
+        choices.forEach(choice => {
+            assert(R.isLegalMove(state, "red", choice.tokenIndex, 5));
+        });
+    } finally {
+        Math.random = originalRandom;
+    }
+});
+
 console.log(`\n${passed.length} scénarios réussis, ${failed.length} échec(s).`);
 if (failed.length) process.exitCode = 1;

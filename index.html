@@ -9,10 +9,30 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=7">
-  <link rel="stylesheet" href="style-fix.css?v=6">
+  <link rel="stylesheet" href="style.css?v=8">
+  <link rel="stylesheet" href="style-fix.css?v=7">
 </head>
 <body>
+  <div class="snowfall" aria-hidden="true">
+    <span class="snowflake" style="--x: 3%; --size: 3px; --duration: 17s; --delay: -11s; --drift: 18px"></span>
+    <span class="snowflake" style="--x: 9%; --size: 2px; --duration: 21s; --delay: -4s; --drift: -14px"></span>
+    <span class="snowflake" style="--x: 15%; --size: 4px; --duration: 19s; --delay: -15s; --drift: 22px"></span>
+    <span class="snowflake" style="--x: 21%; --size: 2px; --duration: 23s; --delay: -7s; --drift: -18px"></span>
+    <span class="snowflake" style="--x: 27%; --size: 3px; --duration: 18s; --delay: -2s; --drift: 14px"></span>
+    <span class="snowflake" style="--x: 33%; --size: 2px; --duration: 22s; --delay: -18s; --drift: -21px"></span>
+    <span class="snowflake" style="--x: 39%; --size: 4px; --duration: 20s; --delay: -9s; --drift: 16px"></span>
+    <span class="snowflake" style="--x: 45%; --size: 2px; --duration: 24s; --delay: -13s; --drift: -13px"></span>
+    <span class="snowflake" style="--x: 51%; --size: 3px; --duration: 18s; --delay: -5s; --drift: 20px"></span>
+    <span class="snowflake" style="--x: 57%; --size: 2px; --duration: 21s; --delay: -16s; --drift: -17px"></span>
+    <span class="snowflake" style="--x: 63%; --size: 4px; --duration: 23s; --delay: -3s; --drift: 15px"></span>
+    <span class="snowflake" style="--x: 69%; --size: 2px; --duration: 19s; --delay: -12s; --drift: -20px"></span>
+    <span class="snowflake" style="--x: 75%; --size: 3px; --duration: 22s; --delay: -6s; --drift: 17px"></span>
+    <span class="snowflake" style="--x: 81%; --size: 2px; --duration: 20s; --delay: -19s; --drift: -15px"></span>
+    <span class="snowflake" style="--x: 87%; --size: 4px; --duration: 24s; --delay: -8s; --drift: 19px"></span>
+    <span class="snowflake" style="--x: 92%; --size: 2px; --duration: 18s; --delay: -14s; --drift: -16px"></span>
+    <span class="snowflake" style="--x: 96%; --size: 3px; --duration: 21s; --delay: -1s; --drift: 13px"></span>
+    <span class="snowflake" style="--x: 48%; --size: 2px; --duration: 23s; --delay: -10s; --drift: -12px"></span>
+  </div>
   <div class="app-shell">
     <section id="homeScreen" class="home-screen active-screen">
       <header class="home-header">
@@ -66,6 +86,19 @@
             <button class="bot-level-button" type="button" data-level="easy">Facile</button>
             <button class="bot-level-button active" type="button" data-level="normal" aria-pressed="true">Normal</button>
             <button class="bot-level-button" type="button" data-level="hard">Difficile</button>
+          </div>
+
+          <div id="botCountSetting">
+            <div class="section-head color-section-head">
+              <h2 class="section-title">Nombre de bots</h2>
+              <span class="section-hint">Partie locale</span>
+            </div>
+            <div class="bot-count-group" role="group" aria-label="Nombre de bots en partie locale">
+              <button class="bot-count-button active" type="button" data-bot-count="1" aria-pressed="true">1 bot</button>
+              <button class="bot-count-button" type="button" data-bot-count="2" aria-pressed="false">2 bots</button>
+              <button class="bot-count-button" type="button" data-bot-count="3" aria-pressed="false">3 bots</button>
+            </div>
+            <p class="bot-count-hint">1 bot : duel · 2 bots : 3 couleurs · 3 bots : 4 couleurs</p>
           </div>
 
           <div class="section-head color-section-head">
@@ -242,9 +275,37 @@
     </section>
   </div>
 
+  <div id="rankingModal" class="ranking-modal" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="rankingTitle">
+    <section class="ranking-card">
+      <header class="online-lobby-header">
+        <div><span class="modal-kicker">CLASSEMENT LOCAL</span><h2 id="rankingTitle">Votre classement</h2></div>
+        <button type="button" class="modal-close-btn" id="closeRankingBtn" aria-label="Fermer le classement">×</button>
+      </header>
+      <label class="online-label" for="rankingPseudoInput">Ton pseudo</label>
+      <div class="ranking-pseudo-row">
+        <input id="rankingPseudoInput" class="online-input" type="text" maxlength="20" placeholder="Joueur">
+        <button id="saveRankingPseudoBtn" class="ghost-button" type="button">Enregistrer</button>
+      </div>
+      <div class="ranking-table-wrap">
+        <table class="ranking-table">
+          <thead><tr><th scope="col">Rang</th><th scope="col">Joueur</th><th scope="col">Points</th><th scope="col">Victoires</th></tr></thead>
+          <tbody><tr>
+            <td><span class="ranking-rank">1</span></td>
+            <td id="rankingPseudo">Joueur</td>
+            <td id="rankingPoints">1000</td>
+            <td id="rankingWins">0</td>
+          </tr></tbody>
+        </table>
+      </div>
+      <p id="rankingRecord" class="ranking-record">0 victoire(s) · 0 défaite(s)</p>
+      <p id="rankingStreak" class="ranking-streak">Série : aucune</p>
+      <p class="ranking-note">Les résultats de 1v1 Classé sont enregistrés sur cet appareil.</p>
+    </section>
+  </div>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="shared/constants.js?v=1"></script>
+  <script src="shared/constants.js?v=2"></script>
   <script src="shared/state.js?v=2"></script>
   <script src="shared/rules.js?v=1"></script>
   <script src="shared/bot.js?v=1"></script>
@@ -252,6 +313,6 @@
   <script src="shared/turn.js?v=1"></script>
   <script src="shared/game.js?v=1"></script>
   <script src="/socket.io/socket.io.js"></script>
-  <script src="script.js?v=13"></script>
+  <script src="script.js?v=14"></script>
 </body>
 </html>

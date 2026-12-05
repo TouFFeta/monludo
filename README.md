@@ -15,6 +15,15 @@ mode LOCAL). Ce serveur, lui, ne sert qu'aux futurs modes en ligne.
 Il n'y a **encore aucune règle de Ludo** ici : pas de dé, pas de
 pion, pas de victoire. C'est l'étape d'après.
 
+## Jeu local (site à la racine)
+
+Le site fonctionne aussi sans serveur : en mode 1v1 local, choisissez
+1, 2 ou 3 bots pour jouer respectivement avec 2, 3 ou 4 couleurs.
+Le mode 1v1 Classé oppose toujours le joueur à un bot ; ses victoires,
+défaites, points Elo et série sont conservés dans le stockage local du
+navigateur. La neige décorative est désactivée si le système demande
+une réduction des animations.
+
 ## Installer et lancer en local
 
 ```bash
@@ -34,9 +43,10 @@ npm test
 ```
 
 Ceci exécute `roomManager.test.js`, qui vérifie toute la logique de
-room (création, jonction, couleurs, room pleine, reconnexion...)
-sans lancer aucun serveur. C'est la partie la plus importante à
-garder verte à chaque modification.
+room (création, jonction, couleurs, room pleine, reconnexion...),
+ainsi que les audits du moteur et les tests Socket.io. Le test
+`6d2.audit.test.js` vérifie également que Facile, Normal et Difficile
+peuvent effectivement choisir des coups différents.
 
 ## Tester la vraie connexion à deux (bout en bout)
 

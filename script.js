@@ -161,6 +161,7 @@ const navNotifications = document.getElementById("navNotifications");
 
 const modeButtons      = document.querySelectorAll(".mode-button[data-mode]");
 const botLevelButtons  = document.querySelectorAll(".bot-level-button");
+const botCountButtons  = document.querySelectorAll(".bot-count-button");
 const colorChoiceButtons = document.querySelectorAll(".color-choice[data-player-color]");
 
 const ludoBoard        = document.getElementById("ludoBoard");
@@ -196,6 +197,10 @@ const winnerName        = document.getElementById("winnerName");
 const winnerColorDot    = document.getElementById("winnerColorDot");
 const playAgainButton   = document.getElementById("playAgainButton");
 const backToHomeFromWin = document.getElementById("backToHomeFromWin");
+const rankingModal      = document.getElementById("rankingModal");
+const closeRankingBtn   = document.getElementById("closeRankingBtn");
+const rankingPseudoInput = document.getElementById("rankingPseudoInput");
+const saveRankingPseudoBtn = document.getElementById("saveRankingPseudoBtn");
 
 
 /* ============================================================
@@ -429,6 +434,7 @@ function updatePlayerPanel() {
     playerRows.forEach(row => {
         const rowColor = row.dataset.color;
         if (!rowColor || !PLAYERS[rowColor]) return;
+        row.hidden = !enLigne && !turnOrderForState(gameState).includes(rowColor);
 
         row.classList.toggle("active-player", rowColor === color && !gameState.winner);
 
@@ -460,6 +466,11 @@ function updatePlayerPanel() {
             else                                stateElement.textContent = arrived + "/4";
         }
     });
+    const playersCount = document.querySelector(".players-card-heading span");
+    if (playersCount) {
+        playersCount.textContent = (enLigne ? PLAYER_ORDER.length : turnOrderForState(gameState).length)
+            + " maisons";
+    }
 }
 
 /* NOTE : cette fonction peut réécrire le message du dé.
@@ -729,6 +740,7 @@ function renderTokens() {
     const groups = new Map();
 
     gameState.tokens.forEach(token => {
+        if (!turnOrderForState(gameState).includes(token.color)) return;
         const container = getTokenContainer(token);
         if (!container) return;
 
@@ -1112,13 +1124,15 @@ function terminerPartie(color) {
     if (gameState.winner !== color) gameState.winner = color;
     annulerBot();
     stopAutoSix();
-    enregistrerResultatClasse(color);
+    const resultatClasseEnregistre = enregistrerResultatClasse(color);
     if (diceButton) diceButton.disabled = true;
     if (diceButtonLabel) diceButtonLabel.textContent = "PARTIE TERMINÉE";
     hideBonusBadge();
     setGameMessage(nomComplet(color) + " a gagné !");
     addHistoryEntry(color, "<strong>" + nomCourt(color) + "</strong> gagne la partie !");
-    showToast(nomComplet(color) + " a gagné !");
+    showToast(resultatClasseEnregistre
+        ? nomComplet(color) + " a gagné !"
+        : "Résultat non enregistré : vérifie les permissions de stockage du navigateur.");
     updatePlayerPanel();
     updateLegalMoveHighlights();
     showWinnerOverlay(color);
@@ -1495,9 +1509,9 @@ function recommencerPartie() {
 
     hideWinnerOverlay();
     hideBonusBadge();
-    gameState = createInitialState();
+    gameState = createInitialState(MATCH_CONFIG.activePlayers);
     if (selectedModeId === "1v1" || selectedModeId === "1v1-ranked") {
-        gameState.currentPlayerIndex = PLAYER_ORDER.indexOf(selectedPlayerColor);
+        gameState.currentPlayerIndex = gameState.activePlayers.indexOf(selectedPlayerColor);
     }
     demarrerNouveauMatch();
 
@@ -1558,6 +1572,8 @@ function sauvegarderPartieLocalePourReprise() {
         ranked: MATCH_CONFIG.ranked,
         botLevel: MATCH_CONFIG.botLevel,
         seats: Object.assign({}, MATCH_CONFIG.seats),
+        activePlayers: MATCH_CONFIG.activePlayers.slice(),
+        botCount: selectedBotCount,
         playerColor: selectedPlayerColor,
         autoSixEnabled: savedAutoSixEnabled,
         autoSixNoMoves: savedAutoSixNoMoves
@@ -1575,6 +1591,7 @@ function reprendrePartieLocale() {
     stopAutoSix();
     selectedModeId = saved.modeId;
     selectedPlayerColor = saved.playerColor;
+    selectedBotCount = saved.botCount || 1;
     configurerModeAccueil();
     definirNiveauDesBots(saved.botLevel);
     configurerModeAccueil();
@@ -1685,6 +1702,19 @@ function showGameScreen(modeId) {
 
 function comingSoon(label) { showToast(label + " — bientôt disponible."); }
 
+function ouvrirClassement() {
+    if (!rankingModal) return;
+    afficherClassementLocal();
+    rankingModal.hidden = false;
+    rankingModal.setAttribute("aria-hidden", "false");
+}
+
+function fermerClassement() {
+    if (!rankingModal) return;
+    rankingModal.hidden = true;
+    rankingModal.setAttribute("aria-hidden", "true");
+}
+
 
 /* ============================================================
    21. ÉVÉNEMENTS
@@ -1708,7 +1738,15 @@ if (navPlay)          navPlay.addEventListener("click", function () {
     if (!estPartieLocale()) showGameScreen("online");
     else showGameScreen();
 });
-if (navRanking)       navRanking.addEventListener("click", () => comingSoon("Le classement"));
+if (navRanking)       navRanking.addEventListener("click", ouvrirClassement);
+if (closeRankingBtn)  closeRankingBtn.addEventListener("click", fermerClassement);
+if (rankingModal) rankingModal.addEventListener("click", function (event) {
+    if (event.target === rankingModal) fermerClassement();
+});
+if (saveRankingPseudoBtn) saveRankingPseudoBtn.addEventListener("click", enregistrerPseudoClassement);
+document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && rankingModal && !rankingModal.hidden) fermerClassement();
+});
 if (navEvents)        navEvents.addEventListener("click", () => comingSoon("Les événements"));
 if (navShop)          navShop.addEventListener("click", () => comingSoon("La boutique"));
 if (navLogin)         navLogin.addEventListener("click", () => comingSoon("La connexion"));
@@ -1723,6 +1761,10 @@ modeButtons.forEach(button => button.addEventListener("click", function () {
 /* Choix du niveau des bots (accueil). */
 botLevelButtons.forEach(button => button.addEventListener("click", function () {
     definirNiveauDesBots(button.dataset.level);
+    configurerModeAccueil();
+}));
+botCountButtons.forEach(button => button.addEventListener("click", function () {
+    selectedBotCount = Number(button.dataset.botCount);
     configurerModeAccueil();
 }));
 colorChoiceButtons.forEach(button => button.addEventListener("click", function () {
@@ -1790,11 +1832,13 @@ const MATCH_CONFIG = {
     ranked:   GAME_MODES.solo.ranked,
     botLevel: BOT_LEVELS.NORMAL,
     seats:    Object.assign({}, GAME_MODES.solo.seats),
+    activePlayers: PLAYER_ORDER.slice(),
     matchId:  null
 };
 
 let selectedModeId = "1v1";
 let selectedPlayerColor = "red";
+let selectedBotCount = 1;
 let savedLocalMatch = null;
 
 const OPPOSITE_PLAYER_COLOR = {
@@ -1808,20 +1852,34 @@ function configurerModeAccueil() {
     appliquerMode(selectedModeId);
 
     if (selectedModeId === "1v1" || selectedModeId === "1v1-ranked") {
-        const seats = {
-            red: SEAT_TYPE.BOT,
-            green: SEAT_TYPE.BOT,
-            blue: SEAT_TYPE.BOT,
-            yellow: SEAT_TYPE.BOT
-        };
-        seats[selectedPlayerColor] = SEAT_TYPE.HUMAN;
-        seats[OPPOSITE_PLAYER_COLOR[selectedPlayerColor]] = SEAT_TYPE.BOT;
+        const botCount = selectedModeId === "1v1-ranked" ? 1 : selectedBotCount;
+        const activeColors = [selectedPlayerColor];
+        if (botCount === 1) {
+            activeColors.push(OPPOSITE_PLAYER_COLOR[selectedPlayerColor]);
+        } else {
+            const playerIndex = PLAYER_ORDER.indexOf(selectedPlayerColor);
+            for (let offset = 1; activeColors.length < botCount + 1; offset++) {
+                activeColors.push(PLAYER_ORDER[(playerIndex + offset) % PLAYER_ORDER.length]);
+            }
+        }
+        const seats = {};
+        PLAYER_ORDER.forEach(color => { seats[color] = SEAT_TYPE.INACTIVE; });
+        activeColors.forEach(color => {
+            seats[color] = color === selectedPlayerColor ? SEAT_TYPE.HUMAN : SEAT_TYPE.BOT;
+        });
         configurerSieges(seats);
         MATCH_CONFIG.label = selectedModeId === "1v1-ranked"
-            ? "1v1 Classé — 1 joueur + 3 bots"
-            : "1v1 — 1 joueur + 3 bots";
+            ? "1v1 Classé — 1 joueur + 1 bot"
+            : "1v1 — 1 joueur + " + botCount + (botCount === 1 ? " bot" : " bots");
     }
 
+    const botCountSetting = document.getElementById("botCountSetting");
+    if (botCountSetting) botCountSetting.hidden = selectedModeId !== "1v1";
+    botCountButtons.forEach(button => {
+        const active = Number(button.dataset.botCount) === selectedBotCount;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", String(active));
+    });
     modeButtons.forEach(button => {
         const active = button.dataset.mode === selectedModeId;
         button.classList.toggle("active", active);
@@ -1870,7 +1928,9 @@ function creerJoueur(color, type, level) {
     return {
         color:    color,
         type:     type,
-        name:     (type === SEAT_TYPE.BOT) ? ("Bot " + PLAYERS[color].shortName) : PLAYERS[color].name,
+        name:     type === SEAT_TYPE.BOT
+            ? ("Bot " + PLAYERS[color].shortName)
+            : (type === SEAT_TYPE.INACTIVE ? "Inactif" : PLAYERS[color].name),
         level:    (type === SEAT_TYPE.BOT) ? level : null,
         remoteId: null,
         fixedLevel: false
@@ -1889,6 +1949,9 @@ function appliquerMode(modeId) {
     MATCH_CONFIG.label  = mode.label;
     MATCH_CONFIG.ranked = mode.ranked;
     MATCH_CONFIG.seats  = Object.assign({}, mode.seats);
+    MATCH_CONFIG.activePlayers = PLAYER_ORDER.filter(color =>
+        MATCH_CONFIG.seats[color] !== SEAT_TYPE.INACTIVE
+    );
     synchroniserBots();
 }
 
@@ -1896,8 +1959,13 @@ function appliquerMode(modeId) {
    Exemple : configurerSieges({ red:"human", green:"bot", blue:"bot", yellow:"human" }) */
 function configurerSieges(seats) {
     PLAYER_ORDER.forEach(color => {
-        if (seats && seats[color]) MATCH_CONFIG.seats[color] = seats[color];
+        if (seats && Object.prototype.hasOwnProperty.call(seats, color)) {
+            MATCH_CONFIG.seats[color] = seats[color];
+        }
     });
+    MATCH_CONFIG.activePlayers = PLAYER_ORDER.filter(color =>
+        MATCH_CONFIG.seats[color] !== SEAT_TYPE.INACTIVE
+    );
     synchroniserBots();
 }
 
@@ -1942,7 +2010,7 @@ function estBot(color) {
 
 /* Un joueur « local » est pilote depuis cet appareil (humain ou bot). */
 function estLocal(color) {
-    return typeDeSiege(color) !== SEAT_TYPE.ONLINE;
+    return typeDeSiege(color) !== SEAT_TYPE.ONLINE && typeDeSiege(color) !== SEAT_TYPE.INACTIVE;
 }
 
 function niveauDuBot(color) {
@@ -1988,14 +2056,32 @@ function demarrerNouveauMatch() {
         ranked: MATCH_CONFIG.ranked,
         botLevel: MATCH_CONFIG.botLevel,
         seats: Object.assign({}, MATCH_CONFIG.seats),
+        activePlayers: MATCH_CONFIG.activePlayers.slice(),
+        botCount: MATCH_CONFIG.activePlayers.filter(color => estBot(color)).length,
         winner: null
     };
 }
 
 function enregistrerResultatClasse(winnerColor) {
-    if (!RANKED.dernierMatch) return;
+    if (!RANKED.dernierMatch) return true;
     RANKED.dernierMatch.winner = winnerColor;
     RANKED.dernierMatch.winnerIsBot = estBot(winnerColor);
+    let saved = true;
+    if (MATCH_CONFIG.ranked && MATCH_CONFIG.gameMode === "local"
+        && MATCH_CONFIG.modeId === "1v1-ranked" && !RANKED.dernierMatch.recorded) {
+        const stats = lireClassementLocal();
+        const victoire = winnerColor === selectedPlayerColor;
+        const botRating = 1000;
+        const expected = 1 / (1 + Math.pow(10, (botRating - stats.points) / 400));
+        stats.points = Math.max(0, stats.points + Math.round(32 * ((victoire ? 1 : 0) - expected)));
+        stats.wins += victoire ? 1 : 0;
+        stats.losses += victoire ? 0 : 1;
+        stats.streak = victoire ? Math.max(0, stats.streak) + 1 : Math.min(0, stats.streak) - 1;
+        stats.bestStreak = Math.max(stats.bestStreak, stats.streak);
+        RANKED.dernierMatch.recorded = true;
+        saved = sauvegarderClassementLocal(stats);
+        if (saved) classementLocal = stats;
+    }
     if (MATCH_CONFIG.ranked) {
         console.log("LUDO — résultat de partie classée (local) :", RANKED.dernierMatch);
     }
@@ -2003,6 +2089,84 @@ function enregistrerResultatClasse(winnerColor) {
         try { RANKED.onMatchEnd(Object.assign({}, RANKED.dernierMatch)); }
         catch (error) { console.error("LUDO — onMatchEnd :", error); }
     }
+    return saved;
+}
+
+const RANKING_STORAGE_KEY = "monludo.ranking.v1";
+let classementLocal = {
+    pseudo: "Joueur",
+    points: 1000,
+    wins: 0,
+    losses: 0,
+    streak: 0,
+    bestStreak: 0
+};
+
+function lireClassementLocal() {
+    try {
+        const stored = window.localStorage.getItem(RANKING_STORAGE_KEY);
+        if (!stored) return Object.assign({}, classementLocal);
+        const parsed = JSON.parse(stored);
+        return {
+            pseudo: typeof parsed.pseudo === "string" && parsed.pseudo.trim()
+                ? parsed.pseudo.trim().slice(0, 20)
+                : "Joueur",
+            points: Number.isFinite(parsed.points) ? Math.max(0, Math.round(parsed.points)) : 1000,
+            wins: Number.isInteger(parsed.wins) && parsed.wins >= 0 ? parsed.wins : 0,
+            losses: Number.isInteger(parsed.losses) && parsed.losses >= 0 ? parsed.losses : 0,
+            streak: Number.isInteger(parsed.streak) ? parsed.streak : 0,
+            bestStreak: Number.isInteger(parsed.bestStreak) ? Math.max(0, parsed.bestStreak) : 0
+        };
+    } catch (error) {
+        console.error("LUDO — lecture du classement local :", error);
+        return Object.assign({}, classementLocal);
+    }
+}
+
+function sauvegarderClassementLocal(stats) {
+    try {
+        window.localStorage.setItem(RANKING_STORAGE_KEY, JSON.stringify(stats));
+        return true;
+    } catch (error) {
+        console.error("LUDO — sauvegarde du classement local :", error);
+        return false;
+    }
+}
+
+function afficherClassementLocal() {
+    classementLocal = lireClassementLocal();
+    if (rankingPseudoInput) rankingPseudoInput.value = classementLocal.pseudo;
+    const pseudoElement = document.getElementById("rankingPseudo");
+    const pointsElement = document.getElementById("rankingPoints");
+    const winsElement = document.getElementById("rankingWins");
+    const recordElement = document.getElementById("rankingRecord");
+    const streakElement = document.getElementById("rankingStreak");
+    if (pseudoElement) pseudoElement.textContent = classementLocal.pseudo;
+    if (pointsElement) pointsElement.textContent = String(classementLocal.points);
+    if (winsElement) winsElement.textContent = String(classementLocal.wins);
+    if (recordElement) {
+        recordElement.textContent = classementLocal.wins + " victoire(s) · "
+            + classementLocal.losses + " défaite(s)";
+    }
+    if (streakElement) {
+        const count = Math.abs(classementLocal.streak);
+        streakElement.textContent = count === 0
+            ? "Série : aucune · record de victoires : " + classementLocal.bestStreak
+            : "Série : " + count + (classementLocal.streak > 0 ? " victoire(s)" : " défaite(s)")
+                + " · record de victoires : " + classementLocal.bestStreak;
+    }
+}
+
+function enregistrerPseudoClassement() {
+    const stats = lireClassementLocal();
+    stats.pseudo = (rankingPseudoInput ? rankingPseudoInput.value.trim() : "").slice(0, 20) || "Joueur";
+    if (!sauvegarderClassementLocal(stats)) {
+        showToast("Impossible d’enregistrer le pseudo sur cet appareil.");
+        return;
+    }
+    classementLocal = stats;
+    afficherClassementLocal();
+    showToast("Pseudo du classement enregistré.");
 }
 
 
@@ -2198,6 +2362,7 @@ async function executeBotTurn(color) {
 function runBotTests() {
     const sauvegardeEtat  = gameState;
     const sauvegardeSieges = Object.assign({}, MATCH_CONFIG.seats);
+    const sauvegardeJoueursActifs = MATCH_CONFIG.activePlayers.slice();
     const resultats = [];
 
     try {
@@ -2371,6 +2536,7 @@ function runBotTests() {
     } finally {
         gameState = sauvegardeEtat;
         MATCH_CONFIG.seats = sauvegardeSieges;
+        MATCH_CONFIG.activePlayers = sauvegardeJoueursActifs;
         synchroniserBots();
     }
 }

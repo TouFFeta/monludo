@@ -37,7 +37,7 @@
 		FINISHED: "FINISHED"
 	};
 
-	const SEAT_TYPE = { HUMAN: "human", BOT: "bot", ONLINE: "online" };
+	const SEAT_TYPE = { HUMAN: "human", BOT: "bot", ONLINE: "online", INACTIVE: "inactive" };
 
 	const BOT_LEVELS = { EASY: "easy", NORMAL: "normal", HARD: "hard" };
 
