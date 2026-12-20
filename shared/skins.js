@@ -42,6 +42,14 @@
             rarity: "Épique",
             rarityClass: "epic",
             includes: "Circuits néon · Anneau · Laser"
+        }),
+        founder: Object.freeze({
+            name: "Fondateur Impérial",
+            description: "Édition exclusive des créateurs : or champagne satiné, ébène et halo royal.",
+            rarity: "Fondateur",
+            rarityClass: "founder",
+            exclusive: "founder",
+            includes: "Or champagne · Ébène · Halo royal"
         })
     });
 
@@ -53,11 +61,15 @@
         FR: Object.freeze({ code: "FR", name: "France", emoji: "🇫🇷" })
     });
 
-    function sanitizeSkinSelection(skinId, skinFlag) {
+    function sanitizeSkinSelection(skinId, skinFlag, options) {
         const normalizedSkinId = typeof skinId === "string" ? skinId.trim().toLowerCase() : "";
-        const selectedSkinId = Object.prototype.hasOwnProperty.call(SKIN_CATALOG, normalizedSkinId)
+        let selectedSkinId = Object.prototype.hasOwnProperty.call(SKIN_CATALOG, normalizedSkinId)
             ? normalizedSkinId
             : "classic";
+        const skinDef = SKIN_CATALOG[selectedSkinId];
+        if (options && options.isCreator === false && skinDef && skinDef.exclusive === "founder") {
+            selectedSkinId = "classic";
+        }
         const normalizedFlag = typeof skinFlag === "string" ? skinFlag.trim().toUpperCase() : "";
         const selectedFlag = selectedSkinId === "flag"
             ? (Object.prototype.hasOwnProperty.call(FLAG_CATALOG, normalizedFlag) ? normalizedFlag : "BF")

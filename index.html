@@ -3,146 +3,275 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="monludo — retrouve tes amis pour une partie festive, en local ou en ligne.">
-  <meta name="theme-color" content="#0b1220">
-  <title>monludo — Édition Noël</title>
+  <meta name="description" content="monludo — retrouve tes amis pour une partie de Ludo moderne, en local ou en ligne.">
+  <meta name="theme-color" content="#F7F4EE">
+  <title>monludo — Ivoire Studio</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=11">
-  <link rel="stylesheet" href="style-fix.css?v=8">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=15">
+  <link rel="stylesheet" href="style-fix.css?v=16">
 </head>
 <body>
   <div class="snowfall" aria-hidden="true">
-    <span class="snowflake" style="--x: 3%; --size: 3px; --duration: 17s; --delay: -11s; --drift: 18px"></span>
-    <span class="snowflake" style="--x: 9%; --size: 2px; --duration: 21s; --delay: -4s; --drift: -14px"></span>
-    <span class="snowflake" style="--x: 15%; --size: 4px; --duration: 19s; --delay: -15s; --drift: 22px"></span>
-    <span class="snowflake" style="--x: 21%; --size: 2px; --duration: 23s; --delay: -7s; --drift: -18px"></span>
-    <span class="snowflake" style="--x: 27%; --size: 3px; --duration: 18s; --delay: -2s; --drift: 14px"></span>
-    <span class="snowflake" style="--x: 33%; --size: 2px; --duration: 22s; --delay: -18s; --drift: -21px"></span>
-    <span class="snowflake" style="--x: 39%; --size: 4px; --duration: 20s; --delay: -9s; --drift: 16px"></span>
-    <span class="snowflake" style="--x: 45%; --size: 2px; --duration: 24s; --delay: -13s; --drift: -13px"></span>
-    <span class="snowflake" style="--x: 51%; --size: 3px; --duration: 18s; --delay: -5s; --drift: 20px"></span>
-    <span class="snowflake" style="--x: 57%; --size: 2px; --duration: 21s; --delay: -16s; --drift: -17px"></span>
-    <span class="snowflake" style="--x: 63%; --size: 4px; --duration: 23s; --delay: -3s; --drift: 15px"></span>
-    <span class="snowflake" style="--x: 69%; --size: 2px; --duration: 19s; --delay: -12s; --drift: -20px"></span>
-    <span class="snowflake" style="--x: 75%; --size: 3px; --duration: 22s; --delay: -6s; --drift: 17px"></span>
-    <span class="snowflake" style="--x: 81%; --size: 2px; --duration: 20s; --delay: -19s; --drift: -15px"></span>
-    <span class="snowflake" style="--x: 87%; --size: 4px; --duration: 24s; --delay: -8s; --drift: 19px"></span>
-    <span class="snowflake" style="--x: 92%; --size: 2px; --duration: 18s; --delay: -14s; --drift: -16px"></span>
-    <span class="snowflake" style="--x: 96%; --size: 3px; --duration: 21s; --delay: -1s; --drift: 13px"></span>
-    <span class="snowflake" style="--x: 48%; --size: 2px; --duration: 23s; --delay: -10s; --drift: -12px"></span>
+    <span class="snowflake" style="--x: 6%; --size: 3px; --duration: 24s; --delay: -11s; --drift: 12px"></span>
+    <span class="snowflake" style="--x: 19%; --size: 2px; --duration: 28s; --delay: -4s; --drift: -10px"></span>
+    <span class="snowflake" style="--x: 34%; --size: 3px; --duration: 26s; --delay: -15s; --drift: 14px"></span>
+    <span class="snowflake" style="--x: 52%; --size: 2px; --duration: 29s; --delay: -7s; --drift: -12px"></span>
+    <span class="snowflake" style="--x: 68%; --size: 3px; --duration: 25s; --delay: -2s; --drift: 11px"></span>
+    <span class="snowflake" style="--x: 84%; --size: 2px; --duration: 30s; --delay: -18s; --drift: -13px"></span>
+    <span class="snowflake" style="--x: 93%; --size: 3px; --duration: 27s; --delay: -9s; --drift: 10px"></span>
   </div>
   <div class="app-shell">
     <section id="homeScreen" class="home-screen active-screen">
       <header class="home-header">
-        <button id="brandHome" class="brand-btn" type="button" aria-label="Accueil monludo">
-          <span class="brand-mark" aria-hidden="true">✦</span>
-          <span class="brand-text">
+        <div class="home-header-inner">
+          <button id="brandHome" class="brand-btn" type="button" aria-label="Accueil monludo">
+            <span class="brand-mark" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M14 2.8L24 8.4V19.6L14 25.2L4 19.6V8.4L14 2.8Z" fill="#FFFDF9" stroke="#1A1A1A" stroke-width="1.9" stroke-linejoin="round"/>
+                <path d="M4 8.4L14 14L24 8.4" stroke="#1A1A1A" stroke-width="1.8" stroke-linejoin="round"/>
+                <path d="M14 14V25.2" stroke="#1A1A1A" stroke-width="1.8" stroke-linecap="round"/>
+                <circle cx="14" cy="8.4" r="1.45" fill="#1A1A1A"/>
+                <circle cx="10.2" cy="8.4" r="1.15" fill="#1A1A1A"/>
+                <circle cx="17.8" cy="8.4" r="1.15" fill="#1A1A1A"/>
+                <circle cx="8.2" cy="14.2" r="1.2" fill="#1A1A1A"/>
+                <circle cx="10.3" cy="18.8" r="1.2" fill="#1A1A1A"/>
+                <circle cx="17.5" cy="15.2" r="1.2" fill="#1A1A1A"/>
+                <circle cx="20.6" cy="13.4" r="1.2" fill="#1A1A1A"/>
+                <circle cx="17.5" cy="19.6" r="1.2" fill="#1A1A1A"/>
+                <circle cx="20.6" cy="17.8" r="1.2" fill="#1A1A1A"/>
+              </svg>
+            </span>
             <span class="brand-name">monludo</span>
-            <span class="brand-edition">Édition Noël</span>
-          </span>
-        </button>
-        <div class="home-header-actions">
-          <button id="navNotifications" class="icon-pill-btn" type="button" aria-label="Notifications">♧</button>
-          <button id="navProfile" class="icon-pill-btn" type="button" aria-label="Profil joueur">Profil</button>
+          </button>
+
+          <nav class="bottom-nav" aria-label="Navigation principale">
+            <button id="navHome" class="nav-button nav-item active" type="button">
+              <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6,4 20,12 6,20"/></svg>
+              <span>Jouer</span>
+            </button>
+            <button class="nav-button nav-item" type="button" onclick="var b=document.getElementById('openOnlineLobbyBtn'); if(b) b.click();">
+              <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              <span>En ligne</span>
+            </button>
+            <button id="navShop" class="nav-button nav-item" type="button">
+              <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+              <span>Boutique</span>
+            </button>
+            <button id="navRanking" class="nav-button nav-item" type="button">
+              <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+              <span>Classement</span>
+            </button>
+            <!-- Hooks conservés pour script.js -->
+            <button id="navPlay" class="nav-button nav-item" type="button" hidden aria-hidden="true" tabindex="-1">Partie</button>
+            <button id="navEvents" class="nav-button nav-item" type="button" hidden aria-hidden="true" tabindex="-1">Événements</button>
+          </nav>
+
+          <div class="home-header-actions">
+            <button class="icon-pill-btn icon-only-btn" type="button" aria-label="Son et ambiance" title="Options audio" onclick="var b=document.getElementById('settingsButton'); if(b) b.click();">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            </button>
+            <button id="navNotifications" class="icon-pill-btn icon-only-btn" type="button" aria-label="Notifications" title="Notifications">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+            </button>
+            <button id="navProfile" class="icon-pill-btn profile-avatar-btn" type="button" aria-label="Profil joueur" title="Mon profil">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c.8-3.3 3.6-5 7-5s6.2 1.7 7 5"/></svg>
+            </button>
+          </div>
         </div>
       </header>
 
       <main class="home-main">
-        <article class="hero-card">
-          <div class="hero-top">
-            <div class="hero-copy">
-              <span class="edition-pill">✦ &nbsp;monludo · Édition Noël</span>
-              <h1 class="hero-title">Vos parties rapides, sous le ciel polaire.</h1>
-              <p class="hero-subtitle">Affrontez vos amis en ligne ou défiez nos bots sur un plateau ivoire, pensé pour jouer partout.</p>
+        <div class="hero-showcase-col" aria-hidden="true">
+          <div class="walnut-board-stage">
+            <div class="walnut-board-frame">
+              <svg class="hero-board-svg" viewBox="0 0 300 300" xmlns="http://www.w3.org/2000/svg" role="presentation">
+                <defs>
+                  <radialGradient id="pawnRed" cx="35%" cy="28%" r="68%">
+                    <stop offset="0%" stop-color="#F68B7D"/>
+                    <stop offset="52%" stop-color="#E55342"/>
+                    <stop offset="100%" stop-color="#B93224"/>
+                  </radialGradient>
+                  <radialGradient id="pawnGreen" cx="35%" cy="28%" r="68%">
+                    <stop offset="0%" stop-color="#7FD192"/>
+                    <stop offset="52%" stop-color="#3FA65B"/>
+                    <stop offset="100%" stop-color="#25743B"/>
+                  </radialGradient>
+                  <radialGradient id="pawnBlue" cx="35%" cy="28%" r="68%">
+                    <stop offset="0%" stop-color="#7CA7E4"/>
+                    <stop offset="52%" stop-color="#3B74C4"/>
+                    <stop offset="100%" stop-color="#234D8B"/>
+                  </radialGradient>
+                  <radialGradient id="pawnYellow" cx="35%" cy="28%" r="68%">
+                    <stop offset="0%" stop-color="#F8D77B"/>
+                    <stop offset="52%" stop-color="#EAB12D"/>
+                    <stop offset="100%" stop-color="#B87E0F"/>
+                  </radialGradient>
+                  <filter id="pawnDrop" x="-30%" y="-30%" width="160%" height="170%">
+                    <feDropShadow dx="0" dy="2.5" stdDeviation="2.2" flood-color="#1A1A1A" flood-opacity="0.22"/>
+                  </filter>
+                </defs>
+
+                <rect x="0" y="0" width="300" height="300" fill="#F5EFE4"/>
+
+                <g stroke="#DDD4C3" stroke-width="0.9" fill="#FAF6EE">
+                  <rect x="120" y="0" width="20" height="20"/><rect x="140" y="0" width="20" height="20"/><rect x="160" y="0" width="20" height="20"/>
+                  <rect x="120" y="20" width="20" height="20"/><rect x="140" y="20" width="20" height="20" fill="#3FA65B" stroke="#FFFFFF" stroke-opacity="0.35"/><rect x="160" y="20" width="20" height="20" fill="#3FA65B" stroke="#FFFFFF" stroke-opacity="0.35"/>
+                  <rect x="120" y="40" width="20" height="20"/><rect x="140" y="40" width="20" height="20" fill="#3FA65B" stroke="#FFFFFF" stroke-opacity="0.35"/><rect x="160" y="40" width="20" height="20"/>
+                  <rect x="120" y="60" width="20" height="20"/><rect x="140" y="60" width="20" height="20" fill="#3FA65B" stroke="#FFFFFF" stroke-opacity="0.35"/><rect x="160" y="60" width="20" height="20"/>
+                  <rect x="120" y="80" width="20" height="20"/><rect x="140" y="80" width="20" height="20" fill="#3FA65B" stroke="#FFFFFF" stroke-opacity="0.35"/><rect x="160" y="80" width="20" height="20"/>
+                  <rect x="120" y="100" width="20" height="20"/><rect x="140" y="100" width="20" height="20" fill="#3FA65B" stroke="#FFFFFF" stroke-opacity="0.35"/><rect x="160" y="100" width="20" height="20"/>
+                  <rect x="120" y="180" width="20" height="20"/><rect x="140" y="180" width="20" height="20" fill="#3B74C4" stroke="#FFFFFF" stroke-opacity="0.35"/><rect x="160" y="180" width="20" height="20"/>
+                  <rect x="120" y="200" width="20" height="20"/><rect x="140" y="200" width="20" height="20" fill="#3B74C4" stroke="#FFFFFF" stroke-opacity="0.35"/><rect x="160" y="200" width="20" height="20"/>
+                  <rect x="120" y="220" width="20" height="20"/><rect x="140" y="220" width="20" height="20" fill="#3B74C4" stroke="#FFFFFF" stroke-opacity="0.35"/><rect x="160" y="220" width="20" height="20"/>
+                  <rect x="120" y="240" width="20" height="20"/><rect x="140" y="240" width="20" height="20" fill="#3B74C4" stroke="#FFFFFF" stroke-opacity="0.35"/><rect x="160" y="240" width="20" height="20"/>
+                  <rect x="120" y="260" width="20" height="20" fill="#3B74C4" stroke="#FFFFFF" stroke-opacity="0.35"/><rect x="140" y="260" width="20" height="20" fill="#3B74C4" stroke="#FFFFFF" stroke-opacity="0.35"/><rect x="160" y="260" width="20" height="20"/>
+                  <rect x="120" y="280" width="20" height="20"/><rect x="140" y="280" width="20" height="20"/><rect x="160" y="280" width="20" height="20"/>
+                  <rect x="0" y="120" width="20" height="20"/><rect x="20" y="120" width="20" height="20" fill="#E55342" stroke="#FFFFFF" stroke-opacity="0.35"/><rect x="40" y="120" width="20" height="20"/><rect x="60" y="120" width="20" height="20"/><rect x="80" y="120" width="20" height="20"/><rect x="100" y="120" width="20" height="20"/>
+                  <rect x="0" y="140" width="20" height="20"/><rect x="20" y="140" width="20" height="20" fill="#E55342" stroke="#FFFFFF" stroke-opacity="0.35"/><rect x="40" y="140" width="20" height="20" fill="#E55342" stroke="#FFFFFF" stroke-opacity="0.35"/><rect x="60" y="140" width="20" height="20" fill="#E55342" stroke="#FFFFFF" stroke-opacity="0.35"/><rect x="80" y="140" width="20" height="20" fill="#E55342" stroke="#FFFFFF" stroke-opacity="0.35"/><rect x="100" y="140" width="20" height="20" fill="#E55342" stroke="#FFFFFF" stroke-opacity="0.35"/>
+                  <rect x="0" y="160" width="20" height="20"/><rect x="20" y="160" width="20" height="20"/><rect x="40" y="160" width="20" height="20"/><rect x="60" y="160" width="20" height="20"/><rect x="80" y="160" width="20" height="20"/><rect x="100" y="160" width="20" height="20"/>
+                  <rect x="180" y="120" width="20" height="20"/><rect x="200" y="120" width="20" height="20"/><rect x="220" y="120" width="20" height="20"/><rect x="240" y="120" width="20" height="20"/><rect x="260" y="120" width="20" height="20"/><rect x="280" y="120" width="20" height="20"/>
+                  <rect x="180" y="140" width="20" height="20" fill="#EAB12D" stroke="#FFFFFF" stroke-opacity="0.35"/><rect x="200" y="140" width="20" height="20" fill="#EAB12D" stroke="#FFFFFF" stroke-opacity="0.35"/><rect x="220" y="140" width="20" height="20" fill="#EAB12D" stroke="#FFFFFF" stroke-opacity="0.35"/><rect x="240" y="140" width="20" height="20" fill="#EAB12D" stroke="#FFFFFF" stroke-opacity="0.35"/><rect x="260" y="140" width="20" height="20" fill="#EAB12D" stroke="#FFFFFF" stroke-opacity="0.35"/><rect x="280" y="140" width="20" height="20"/>
+                  <rect x="180" y="160" width="20" height="20"/><rect x="200" y="160" width="20" height="20"/><rect x="220" y="160" width="20" height="20"/><rect x="240" y="160" width="20" height="20"/><rect x="260" y="160" width="20" height="20" fill="#EAB12D" stroke="#FFFFFF" stroke-opacity="0.35"/><rect x="280" y="160" width="20" height="20"/>
+                </g>
+
+                <rect x="0" y="0" width="120" height="120" fill="#E55342"/>
+                <rect x="180" y="0" width="120" height="120" fill="#3FA65B"/>
+                <rect x="0" y="180" width="120" height="120" fill="#3B74C4"/>
+                <rect x="180" y="180" width="120" height="120" fill="#EAB12D"/>
+
+                <g opacity="0.28">
+                  <circle cx="39" cy="39" r="16" fill="#FFFFFF"/><circle cx="81" cy="39" r="16" fill="#FFFFFF"/><circle cx="39" cy="81" r="16" fill="#FFFFFF"/><circle cx="81" cy="81" r="16" fill="#FFFFFF"/>
+                  <circle cx="219" cy="39" r="16" fill="#FFFFFF"/><circle cx="261" cy="39" r="16" fill="#FFFFFF"/><circle cx="219" cy="81" r="16" fill="#FFFFFF"/><circle cx="261" cy="81" r="16" fill="#FFFFFF"/>
+                  <circle cx="39" cy="219" r="16" fill="#FFFFFF"/><circle cx="81" cy="219" r="16" fill="#FFFFFF"/><circle cx="39" cy="261" r="16" fill="#FFFFFF"/><circle cx="81" cy="261" r="16" fill="#FFFFFF"/>
+                  <circle cx="219" cy="219" r="16" fill="#FFFFFF"/><circle cx="261" cy="219" r="16" fill="#FFFFFF"/><circle cx="219" cy="261" r="16" fill="#FFFFFF"/><circle cx="261" cy="261" r="16" fill="#FFFFFF"/>
+                </g>
+
+                <polygon points="120,120 150,150 120,180" fill="#E55342"/>
+                <polygon points="120,120 180,120 150,150" fill="#3FA65B"/>
+                <polygon points="180,120 180,180 150,150" fill="#EAB12D"/>
+                <polygon points="120,180 150,150 180,180" fill="#3B74C4"/>
+                <g fill="#FFFFFF" opacity="0.88">
+                  <polygon points="127,143 136,150 127,157"/>
+                  <polygon points="143,127 157,127 150,136"/>
+                  <polygon points="173,143 164,150 173,157"/>
+                  <polygon points="143,173 157,173 150,164"/>
+                </g>
+
+                <polygon points="6,145 14,150 6,155" fill="#E55342"/>
+                <polygon points="145,6 155,6 150,14" fill="#3FA65B"/>
+                <polygon points="294,145 286,150 294,155" fill="#EAB12D"/>
+                <polygon points="145,294 155,294 150,286" fill="#3B74C4"/>
+
+                <g filter="url(#pawnDrop)" stroke="#FFFFFF" stroke-width="1.5">
+                  <circle cx="39" cy="39" r="11.5" fill="url(#pawnRed)"/>
+                  <circle cx="81" cy="39" r="11.5" fill="url(#pawnRed)"/>
+                  <circle cx="39" cy="81" r="11.5" fill="url(#pawnRed)"/>
+                  <circle cx="81" cy="81" r="11.5" fill="url(#pawnRed)"/>
+                  <circle cx="30" cy="130" r="8" fill="url(#pawnRed)"/>
+
+                  <circle cx="219" cy="39" r="11.5" fill="url(#pawnGreen)"/>
+                  <circle cx="261" cy="39" r="11.5" fill="url(#pawnGreen)"/>
+                  <circle cx="219" cy="81" r="11.5" fill="url(#pawnGreen)"/>
+                  <circle cx="261" cy="81" r="11.5" fill="url(#pawnGreen)"/>
+                  <circle cx="130" cy="70" r="8" fill="url(#pawnGreen)"/>
+                  <circle cx="230" cy="130" r="8" fill="url(#pawnGreen)"/>
+
+                  <circle cx="39" cy="219" r="11.5" fill="url(#pawnBlue)"/>
+                  <circle cx="81" cy="219" r="11.5" fill="url(#pawnBlue)"/>
+                  <circle cx="39" cy="261" r="11.5" fill="url(#pawnBlue)"/>
+                  <circle cx="81" cy="261" r="11.5" fill="url(#pawnBlue)"/>
+                  <circle cx="130" cy="250" r="8" fill="url(#pawnBlue)"/>
+
+                  <circle cx="219" cy="219" r="11.5" fill="url(#pawnYellow)"/>
+                  <circle cx="261" cy="219" r="11.5" fill="url(#pawnYellow)"/>
+                  <circle cx="219" cy="261" r="11.5" fill="url(#pawnYellow)"/>
+                  <circle cx="261" cy="261" r="11.5" fill="url(#pawnYellow)"/>
+                  <circle cx="250" cy="170" r="8" fill="url(#pawnYellow)"/>
+                </g>
+
+                <g fill="#FFFFFF" opacity="0.52" pointer-events="none">
+                  <circle cx="35.5" cy="35" r="2.7"/><circle cx="77.5" cy="35" r="2.7"/><circle cx="35.5" cy="77" r="2.7"/><circle cx="77.5" cy="77" r="2.7"/>
+                  <circle cx="215.5" cy="35" r="2.7"/><circle cx="257.5" cy="35" r="2.7"/><circle cx="215.5" cy="77" r="2.7"/><circle cx="257.5" cy="77" r="2.7"/>
+                  <circle cx="35.5" cy="215" r="2.7"/><circle cx="77.5" cy="215" r="2.7"/><circle cx="35.5" cy="257" r="2.7"/><circle cx="77.5" cy="257" r="2.7"/>
+                  <circle cx="215.5" cy="215" r="2.7"/><circle cx="257.5" cy="215" r="2.7"/><circle cx="215.5" cy="257" r="2.7"/><circle cx="257.5" cy="257" r="2.7"/>
+                </g>
+              </svg>
+
+              <div class="board-showcase-die" aria-hidden="true">
+                <span class="tray-pip"></span><span class="tray-pip off"></span><span class="tray-pip"></span>
+                <span class="tray-pip off"></span><span class="tray-pip"></span><span class="tray-pip off"></span>
+                <span class="tray-pip"></span><span class="tray-pip off"></span><span class="tray-pip"></span>
+              </div>
             </div>
-            <div class="hero-mini-board" aria-hidden="true">
-              <span class="mini-quad red"></span>
-              <span class="mini-quad green"></span>
-              <span class="mini-quad yellow"></span>
-              <span class="mini-quad blue"></span>
-            </div>
+            <p class="board-showcase-caption">Aperçu du plateau</p>
           </div>
-          <div class="hero-cta-row">
-            <button id="playNowButton" class="btn-primary-ruby" type="button">
-              <span aria-hidden="true">▶</span><span>Jouer maintenant</span>
+        </div>
+
+        <section class="home-card config-card" aria-label="Lancez une partie">
+          <div class="config-card-intro">
+            <h1 class="config-card-title">Lancez une partie</h1>
+            <p class="config-card-sub">Choisissez votre mode de jeu</p>
+          </div>
+
+          <div class="launch-stack">
+            <button id="playNowButton" class="btn-forest-3d" type="button">
+              <span class="btn-forest-label">Jouer contre des bots</span>
+              <span id="openConfigModalTrigger" class="btn-summary-badge" role="button" tabindex="0" aria-haspopup="dialog" aria-controls="configModal" aria-label="Configurer la partie">
+                <span class="bot-summary-level"></span><span aria-hidden="true"> · </span><span class="bot-summary-count"></span>
+                <svg class="badge-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </span>
             </button>
-            <button id="openOnlineLobbyBtn" class="btn-secondary-slate" type="button">
-              <span aria-hidden="true">♧</span><span>Multijoueur en ligne</span>
+
+            <button id="openOnlineLobbyBtn" class="btn-ivory-3d" type="button">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              <span>Jouer en ligne (Amis)</span>
+            </button>
+
+            <button class="mode-button btn-champagne-3d" type="button" data-mode="1v1-ranked" aria-pressed="false">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="5"/><path d="M8.5 13 7 22l5-2.8L17 22l-1.5-9"/></svg>
+              <span class="mode-title">1v1 Classé · Elo</span>
+              <span class="mode-tag sr-only">Classé</span>
+              <span class="mode-desc sr-only">Défi compétitif</span>
             </button>
           </div>
-          <button id="resumeGameButton" class="btn-secondary-slate resume-game-button" type="button" hidden>
-            <span aria-hidden="true">↶</span><span>Reprendre la partie</span>
+
+          <button id="resumeGameButton" class="resume-link-btn resume-game-button" type="button" hidden>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+            <span>Reprendre la partie</span>
           </button>
-        </article>
 
-        <section class="home-card" aria-label="Configuration de partie">
-          <div class="section-head">
-            <h2 class="section-title">Niveau des bots</h2>
-            <span class="section-hint">IA locale</span>
-          </div>
-          <div class="bot-level-group" role="group" aria-label="Niveau des bots">
-            <button class="bot-level-button" type="button" data-level="easy">Facile</button>
-            <button class="bot-level-button active" type="button" data-level="normal" aria-pressed="true">Normal</button>
-            <button class="bot-level-button" type="button" data-level="hard">Difficile</button>
-          </div>
-
-          <div id="botCountSetting">
-            <div class="section-head color-section-head">
-              <h2 class="section-title">Nombre de bots</h2>
-              <span class="section-hint">Partie locale</span>
+          <div class="color-picker-block">
+            <span class="color-block-label">Choisissez votre couleur :</span>
+            <div class="color-picker-row" role="group" aria-label="Choisir la couleur du joueur">
+              <button class="color-choice active" type="button" data-player-color="red" aria-pressed="true" aria-label="Rouge">
+                <span class="color-choice-swatch red"></span>
+                <span class="sr-only">Rouge</span>
+              </button>
+              <button class="color-choice" type="button" data-player-color="green" aria-pressed="false" aria-label="Vert">
+                <span class="color-choice-swatch green"></span>
+                <span class="sr-only">Vert</span>
+              </button>
+              <button class="color-choice" type="button" data-player-color="blue" aria-pressed="false" aria-label="Bleu">
+                <span class="color-choice-swatch blue"></span>
+                <span class="sr-only">Bleu</span>
+              </button>
+              <button class="color-choice" type="button" data-player-color="yellow" aria-pressed="false" aria-label="Jaune">
+                <span class="color-choice-swatch yellow"></span>
+                <span class="sr-only">Jaune</span>
+              </button>
             </div>
-            <div class="bot-count-group" role="group" aria-label="Nombre de bots en partie locale">
-              <button class="bot-count-button active" type="button" data-bot-count="1" aria-pressed="true">1 bot</button>
-              <button class="bot-count-button" type="button" data-bot-count="2" aria-pressed="false">2 bots</button>
-              <button class="bot-count-button" type="button" data-bot-count="3" aria-pressed="false">3 bots</button>
-            </div>
-            <p class="bot-count-hint">1 bot : duel · 2 bots : 3 couleurs · 3 bots : 4 couleurs</p>
-          </div>
-
-          <div class="section-head color-section-head">
-            <h2 class="section-title">Ta couleur</h2>
-            <span class="section-hint">Joueur</span>
-          </div>
-          <div class="color-picker-row" role="group" aria-label="Choisir la couleur du joueur">
-            <button class="color-choice active" type="button" data-player-color="red" aria-pressed="true"><span class="color-choice-swatch red"></span>Rouge</button>
-            <button class="color-choice" type="button" data-player-color="green" aria-pressed="false"><span class="color-choice-swatch green"></span>Vert</button>
-            <button class="color-choice" type="button" data-player-color="blue" aria-pressed="false"><span class="color-choice-swatch blue"></span>Bleu</button>
-            <button class="color-choice" type="button" data-player-color="yellow" aria-pressed="false"><span class="color-choice-swatch yellow"></span>Jaune</button>
-          </div>
-
-          <div class="section-head modes-section-head">
-            <h2 class="section-title">Modes de jeu</h2>
-            <span class="section-hint">Local &amp; classé</span>
-          </div>
-          <div class="modes-grid">
-            <button class="mode-button active" type="button" data-mode="1v1" aria-pressed="true">
-              <span class="mode-tag">Duel</span><span class="mode-title">1 vs 1</span><span class="mode-desc">Face à face rapide</span>
-            </button>
-            <button class="mode-button" type="button" data-mode="1v1-ranked" aria-pressed="false">
-              <span class="mode-tag">Classé</span><span class="mode-title">1v1 Classé</span><span class="mode-desc">Défi compétitif</span>
-            </button>
-            <button class="mode-button" type="button" data-mode="four-players" aria-pressed="false">
-              <span class="mode-tag">Complet</span><span class="mode-title">4 joueurs</span><span class="mode-desc">Les quatre maisons</span>
-            </button>
           </div>
         </section>
       </main>
-
-      <nav class="bottom-nav" aria-label="Navigation principale">
-        <button id="navHome" class="nav-button nav-item active" type="button"><span aria-hidden="true">⌂</span><span>Accueil</span></button>
-        <button id="navPlay" class="nav-button nav-item" type="button"><span aria-hidden="true">⚄</span><span>Jouer</span></button>
-        <button id="navRanking" class="nav-button nav-item" type="button"><span aria-hidden="true">♜</span><span>Classement</span></button>
-        <button id="navEvents" class="nav-button nav-item" type="button"><span aria-hidden="true">✦</span><span>Événements</span></button>
-        <button id="navShop" class="nav-button nav-item" type="button"><span aria-hidden="true">◇</span><span>Boutique</span></button>
-      </nav>
     </section>
 
     <section id="gameScreen" class="game-screen" aria-label="Partie monludo">
       <header class="game-topbar">
         <button id="backHomeButton" class="topbar-btn" type="button" aria-label="Retour à l'accueil">
-          <span aria-hidden="true">‹</span><span>Retour</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+          <span>Retour</span>
         </button>
         <div id="gameModeLabel" class="mode-label-pill">monludo · Partie locale</div>
         <div class="topbar-actions">
@@ -150,16 +279,65 @@
           <button id="onlineChatToggle" class="online-chat-toggle" type="button" hidden aria-expanded="false">
             <span>Chat</span><span id="chatUnreadBadge" class="chat-unread-badge" hidden aria-label="Nouveaux messages">0</span>
           </button>
-          <button id="restartButton" class="topbar-btn icon-only" type="button" aria-label="Recommencer la partie">↻</button>
+          <button id="restartButton" class="topbar-btn icon-only" type="button" aria-label="Recommencer la partie">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+          </button>
         </div>
       </header>
 
+      <!-- Barre micro-pilule exclusive au Mode Table (Pass & Play local 2/3/4 joueurs) -->
+      <div id="tableTopBar" class="table-top-bar" hidden aria-label="Contrôles Mode Table">
+        <div class="table-brand-pill">
+          <strong>monludo</strong>
+          <span class="table-pill-sep" aria-hidden="true">·</span>
+          <span id="tableModeText">Pass &amp; Play</span>
+        </div>
+        <div class="table-micro-pill" role="toolbar" aria-label="Actions rapides">
+          <button id="tableMenuBtn" class="table-pill-btn" type="button" aria-label="Retour au menu">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+            <span>Menu</span>
+          </button>
+          <button id="tableSoundBtn" class="table-pill-btn" type="button" aria-pressed="true" aria-label="Couper le son">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+            <span>Son</span>
+          </button>
+          <button id="tableResetBtn" class="table-pill-btn" type="button" aria-label="Recommencer la partie">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+            <span>Reset</span>
+          </button>
+          <button id="tableRotateBtn" class="table-pill-btn is-active" type="button" aria-pressed="true" aria-label="Mode Table 180°">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+            <span>180°</span>
+          </button>
+        </div>
+      </div>
+
       <div class="game-layout">
+        <!-- Docks Mode Table : conteneur des 4 coins (2 en haut, 2 en bas / 4 coins extérieurs) -->
+        <div id="tableDocksTop" class="table-docks-row table-docks-top" hidden aria-label="Joueurs en haut"></div>
+
         <main class="board-stage">
           <div class="board-frame">
             <div id="ludoBoard" role="grid" aria-label="Plateau de jeu monludo"></div>
           </div>
+          <!-- Boutons flottants latéraux discrets (2 joueurs téléphone portrait) -->
+          <button id="edgeMenuBtn" class="table-edge-btn table-edge-left" type="button" hidden aria-label="Menu">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+          </button>
+          <button id="edgeSoundBtn" class="table-edge-btn table-edge-right" type="button" hidden aria-pressed="true" aria-label="Son">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+          </button>
         </main>
+
+        <div id="tableDocksBottom" class="table-docks-row table-docks-bottom" hidden aria-label="Joueurs en bas"></div>
+
+        <!-- Slots latéraux / coins extérieurs tablette & paysage (3 et 4 joueurs) -->
+        <div id="tableCornersLayer" class="table-corners-grid" hidden aria-label="Docks des coins">
+          <div class="table-corner-slot" data-corner="tl"></div>
+          <div class="table-corner-slot" data-corner="tr"></div>
+          <div class="table-corner-slot" data-corner="bl"></div>
+          <div class="table-corner-slot" data-corner="br"></div>
+        </div>
 
         <aside class="game-sidebar">
           <section class="turn-card" aria-label="Tour actuel">
@@ -174,12 +352,16 @@
               </div>
               <div class="turn-indicators">
                 <span id="turnBonus" class="turn-bonus" hidden>Encore un tour !</span>
+                <span id="lastRollPill" class="last-roll-pill" data-has-roll="false">
+                  <span class="last-roll-prefix">Dernier :</span>
+                  <strong id="lastResultValue" class="dice-last-number">—</strong>
+                </span>
                 <span class="turn-color-indicator red" aria-hidden="true"></span>
               </div>
             </div>
 
-            <div class="dice-action-row">
-              <div class="dice-stage">
+            <div class="turn-action-row">
+              <div class="dice-well">
                 <div class="dice-cube" id="diceCube" data-value="1" aria-hidden="true">
                   <div class="dice-face">
                     <span class="pip"></span><span class="pip"></span><span class="pip"></span>
@@ -187,18 +369,12 @@
                     <span class="pip"></span><span class="pip"></span><span class="pip"></span>
                   </div>
                 </div>
-                <div class="dice-meta">
-                  <span id="diceValueText" class="dice-value-text sr-only" aria-live="polite"></span>
-                  <span class="dice-last-row">Dernier lancer <strong id="lastResultValue">—</strong></span>
-                  <button id="autoSixButton" class="auto-six-toggle" type="button" aria-pressed="false">
-                    <span aria-hidden="true">∞</span><span>Auto 6</span>
-                  </button>
-                </div>
               </div>
-              <button id="diceButton" class="dice-button" type="button">
-                <span class="dice-button-label">LANCER LE DÉ</span>
+              <button id="diceButton" class="dice-button btn-forest-3d" type="button">
+                <span class="dice-button-label">Lancer le dé</span>
               </button>
             </div>
+            <span id="diceValueText" class="dice-value-text sr-only" aria-live="polite"></span>
             <p id="diceMessage" class="dice-message">Au tour du joueur rouge. Lance le dé.</p>
           </section>
 
@@ -223,12 +399,22 @@
           </section>
 
           <div class="utility-actions-bar" aria-label="Actions de partie">
-            <button id="newGameButton" class="utility-btn" type="button"><span aria-hidden="true">＋</span><span>Nouvelle</span></button>
-            <button id="soundButton" class="utility-btn" type="button" aria-pressed="true" aria-label="Couper le son">
-              <span aria-hidden="true">♫</span><span class="sound-button-label">Son actif</span>
+            <button id="newGameButton" class="utility-btn" type="button">
+              <span aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></span>
+              <span>Nouvelle</span>
             </button>
-            <button id="settingsButton" class="utility-btn" type="button"><span aria-hidden="true">⚙</span><span>Options</span></button>
-            <button id="helpButton" class="utility-btn" type="button"><span aria-hidden="true">?</span><span>Règles</span></button>
+            <button id="soundButton" class="utility-btn" type="button" aria-pressed="true" aria-label="Couper le son">
+              <span aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg></span>
+              <span class="sound-button-label">Son actif</span>
+            </button>
+            <button id="settingsButton" class="utility-btn" type="button">
+              <span aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09c-.658.003-1.25.396-1.51 1z"/></svg></span>
+              <span>Options</span>
+            </button>
+            <button id="helpButton" class="utility-btn" type="button">
+              <span aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg></span>
+              <span>Règles</span>
+            </button>
           </div>
 
           <section class="history-card">
@@ -240,40 +426,446 @@
     </section>
   </div>
 
+  <!-- MINI-FENÊTRE : CONFIGURER LA PARTIE -->
+  <div id="configModal" class="ui-modal" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="configModalTitle">
+    <section class="ui-modal-card config-modal-card">
+      <header class="online-lobby-header">
+        <div>
+          <span class="modal-kicker">Configuration</span>
+          <h2 id="configModalTitle">Configurer la partie</h2>
+        </div>
+        <button id="closeConfigBtn" class="modal-close-btn" type="button" aria-label="Fermer la configuration">×</button>
+      </header>
+
+      <div class="config-tabs" role="tablist" aria-label="Type de partie locale">
+        <button id="configTabBots" class="config-tab active" type="button" role="tab" aria-selected="true" aria-controls="configPanelBots">Contre des bots</button>
+        <button id="configTabLocal" class="config-tab" type="button" role="tab" aria-selected="false" aria-controls="configPanelLocal">Passer-jouer local</button>
+      </div>
+
+      <div id="configPanelBots" class="config-panel" role="tabpanel" aria-labelledby="configTabBots">
+        <div class="drawer-section">
+          <div class="section-head">
+            <h3 class="section-title">Difficulté</h3>
+            <span class="section-hint">IA locale</span>
+          </div>
+          <div class="bot-level-group" role="group" aria-label="Niveau des bots">
+            <button class="bot-level-button" type="button" data-level="easy">Facile</button>
+            <button class="bot-level-button active" type="button" data-level="normal" aria-pressed="true">Normal</button>
+            <button class="bot-level-button" type="button" data-level="hard">Difficile</button>
+          </div>
+        </div>
+
+        <div id="botCountSetting" class="drawer-section">
+          <div class="section-head">
+            <h3 class="section-title">Nombre de bots</h3>
+            <span class="section-hint">Taille de la table</span>
+          </div>
+          <div class="bot-count-group bot-count-stack" role="group" aria-label="Nombre de bots en partie locale">
+            <button class="bot-count-button active" type="button" data-bot-count="1" aria-pressed="true">1 bot <span>(Duel)</span></button>
+            <button class="bot-count-button" type="button" data-bot-count="2" aria-pressed="false">2 bots <span>(3 joueurs)</span></button>
+            <button class="bot-count-button" type="button" data-bot-count="3" aria-pressed="false">3 bots <span>(4 joueurs)</span></button>
+          </div>
+        </div>
+      </div>
+
+      <div id="configPanelLocal" class="config-panel" role="tabpanel" aria-labelledby="configTabLocal" hidden>
+        <div class="drawer-section">
+          <div class="section-head">
+            <h3 class="section-title">Format de table</h3>
+            <span class="section-hint">Même appareil</span>
+          </div>
+          <div class="modes-grid modes-grid-compact modes-grid-3">
+            <button class="local-table-btn active" type="button" data-local-table-count="2" aria-pressed="true">
+              <span class="mode-tag">Duel</span>
+              <span class="mode-title">2 joueurs</span>
+              <span class="mode-desc">Face à face</span>
+            </button>
+            <button class="local-table-btn" type="button" data-local-table-count="3" aria-pressed="false">
+              <span class="mode-tag">Table</span>
+              <span class="mode-title">3 joueurs</span>
+              <span class="mode-desc">3 coins + outils</span>
+            </button>
+            <button class="local-table-btn" type="button" data-local-table-count="4" aria-pressed="false">
+              <span class="mode-tag">Complet</span>
+              <span class="mode-title">4 joueurs</span>
+              <span class="mode-desc">4 coins actifs</span>
+            </button>
+          </div>
+          <!-- Hooks DOM historiques conservés pour script.js (invisibles ici) -->
+          <div hidden aria-hidden="true">
+            <button class="mode-button mode-pill-card active" type="button" data-mode="1v1" aria-pressed="true">1v1</button>
+            <button class="mode-button mode-pill-card" type="button" data-mode="four-players" aria-pressed="false">4 joueurs</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="drawer-section config-color-section">
+        <div class="section-head">
+          <h3 class="section-title">Ta couleur de départ</h3>
+        </div>
+        <div class="modal-color-row" role="group" aria-label="Couleur de départ">
+          <button class="modal-color-btn active" type="button" data-sync-color="red" aria-pressed="true" aria-label="Rouge"><span class="color-choice-swatch red"></span><span>Rouge</span></button>
+          <button class="modal-color-btn" type="button" data-sync-color="green" aria-pressed="false" aria-label="Vert"><span class="color-choice-swatch green"></span><span>Vert</span></button>
+          <button class="modal-color-btn" type="button" data-sync-color="blue" aria-pressed="false" aria-label="Bleu"><span class="color-choice-swatch blue"></span><span>Bleu</span></button>
+          <button class="modal-color-btn" type="button" data-sync-color="yellow" aria-pressed="false" aria-label="Jaune"><span class="color-choice-swatch yellow"></span><span>Jaune</span></button>
+        </div>
+      </div>
+
+      <div class="ui-modal-footer">
+        <button id="cancelConfigBtn" class="ghost-button" type="button">Fermer</button>
+        <button id="confirmConfigBtn" class="btn-forest-3d" type="button">Valider &amp; Lancer</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- MINI-FENÊTRE : PROFIL ("MON JOUEUR") -->
+  <div id="profileModal" class="ui-modal" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="profileTitle">
+    <section class="ui-modal-card profile-modal-card">
+      <header class="online-lobby-header profile-modal-header">
+        <div>
+          <span class="modal-kicker">Mon joueur</span>
+          <h2 id="profileTitle">Profil &amp; apparence</h2>
+        </div>
+        <button id="closeProfileBtn" class="modal-close-btn" type="button" aria-label="Fermer le profil">×</button>
+      </header>
+
+      <!-- VUE 1 : APERÇU PROFIL -->
+      <div id="profileViewPanel" class="profile-view-panel">
+        <div class="profile-hero-card">
+          <div id="profileBannerView" class="profile-banner" data-banner="ivory"></div>
+          <div class="profile-hero-body">
+            <div class="profile-avatar-stack">
+              <div id="profileAvatarPreview" class="profile-avatar-lg red" aria-hidden="true">J</div>
+              <span id="profileCountryBadge" class="profile-country-badge" title="Pays">🇧🇫</span>
+            </div>
+            <div class="profile-identity-copy">
+              <div class="profile-name-line">
+                <strong id="profilePseudoView">Joueur</strong>
+                <span id="profileFounderBadge" class="founder-badge" hidden>👑 Fondateur</span>
+              </div>
+              <p id="profileBioView" class="profile-bio-text" hidden></p>
+              <small id="profileRecordView" class="profile-record-sub">0 victoire(s) · 0 défaite(s)</small>
+            </div>
+          </div>
+        </div>
+
+        <div class="profile-stats-grid" aria-label="Statistiques du joueur">
+          <div class="profile-stat-tile">
+            <span class="profile-stat-label">Parties jouées</span>
+            <strong id="profilePlayedView" class="profile-stat-value">0</strong>
+          </div>
+          <div class="profile-stat-tile">
+            <span class="profile-stat-label">Victoires</span>
+            <strong class="profile-stat-value"><span id="profileWinsView">0</span> <small id="profileWinRateView" class="profile-stat-sub">(0%)</small></strong>
+          </div>
+          <div class="profile-stat-tile">
+            <span class="profile-stat-label">Série max</span>
+            <strong id="profileStreakView" class="profile-stat-value">0</strong>
+          </div>
+          <div class="profile-stat-tile">
+            <span class="profile-stat-label">Points Elo</span>
+            <strong id="profilePointsView" class="profile-stat-value">1000</strong>
+          </div>
+        </div>
+
+        <div class="profile-custom-box">
+          <div class="profile-custom-head">
+            <strong>Cosmétiques</strong>
+            <button id="profileOpenShopShortcut" class="profile-inline-link" type="button">Boutique →</button>
+          </div>
+          <div class="profile-cosmetics-row">
+            <div class="profile-cosmetic-item">
+              <span class="profile-cosmetic-label">Skin actif</span>
+              <span id="profileSkinName" class="profile-skin-pill">Classique Émail</span>
+            </div>
+            <div class="profile-cosmetic-item">
+              <span class="profile-cosmetic-label">Pays / Drapeau</span>
+              <span id="profileCountrySummary" class="profile-country-summary">🇧🇫 Burkina Faso</span>
+            </div>
+          </div>
+          <p id="profileSkinFlagRow" class="profile-flag-note" hidden></p>
+
+          <div class="color-preview-bar profile-preview-bar">
+            <span class="color-preview-label">Couleur d'aperçu</span>
+            <div id="shopPreviewColors" class="color-dots-group" role="group" aria-label="Couleur pour l’aperçu">
+              <button class="preview-color-btn active" type="button" data-preview-color="red" aria-label="Aperçu rouge" aria-pressed="true"></button>
+              <button class="preview-color-btn" type="button" data-preview-color="blue" aria-label="Aperçu bleu" aria-pressed="false"></button>
+              <button class="preview-color-btn" type="button" data-preview-color="green" aria-label="Aperçu vert" aria-pressed="false"></button>
+              <button class="preview-color-btn" type="button" data-preview-color="yellow" aria-label="Aperçu jaune" aria-pressed="false"></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="ui-modal-footer profile-footer-actions">
+          <button id="profileEditBtn" class="btn-ivory-3d" type="button">Éditer le profil</button>
+          <button id="profileOpenShopBtn" class="btn-forest-3d" type="button">Voir la Boutique</button>
+        </div>
+        <div class="profile-secondary-links">
+          <button id="profileOpenRankingBtn" class="profile-text-link" type="button">Voir le classement local</button>
+        </div>
+      </div>
+
+      <!-- VUE 2 : ÉDITER LE PROFIL -->
+      <form id="profileEditPanel" class="profile-edit-panel" hidden novalidate>
+        <div class="profile-hero-card profile-hero-live">
+          <div id="profileEditBannerPreview" class="profile-banner" data-banner="ivory"></div>
+          <div class="profile-hero-body">
+            <div class="profile-avatar-stack">
+              <div id="profileEditAvatarPreview" class="profile-avatar-lg red" aria-hidden="true">J</div>
+              <span id="profileEditCountryBadge" class="profile-country-badge" aria-hidden="true">🇧🇫</span>
+            </div>
+            <div class="profile-identity-copy">
+              <div class="profile-name-line">
+                <strong id="profileEditPseudoPreview">Joueur</strong>
+                <span id="profileEditFounderPreview" class="founder-badge" hidden>👑 Fondateur</span>
+              </div>
+              <p id="profileEditBioPreview" class="profile-bio-text" hidden></p>
+            </div>
+          </div>
+        </div>
+
+        <div class="profile-upload-grid">
+          <div class="profile-field">
+            <span class="online-label">Photo de profil</span>
+            <div class="profile-upload-actions">
+              <input id="profileAvatarInput" type="file" accept="image/*" hidden>
+              <button id="profileAvatarUploadBtn" class="ghost-button profile-compact-btn" type="button">Choisir</button>
+              <button id="profileAvatarRemoveBtn" class="ghost-button profile-compact-btn" type="button">Retirer</button>
+            </div>
+          </div>
+          <div class="profile-field">
+            <span class="online-label">Bannière perso</span>
+            <div class="profile-upload-actions">
+              <input id="profileBannerInput" type="file" accept="image/*" hidden>
+              <button id="profileBannerUploadBtn" class="ghost-button profile-compact-btn" type="button">Importer</button>
+              <button id="profileBannerRemoveBtn" class="ghost-button profile-compact-btn" type="button">Retirer</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="profile-field">
+          <span class="online-label">Bannières prédéfinies</span>
+          <div id="profileBannerPresets" class="profile-banner-presets" role="group" aria-label="Bannières prédéfinies">
+            <button class="banner-preset-btn" type="button" data-banner-preset="ivory" aria-pressed="true">
+              <span class="banner-swatch swatch-ivory" aria-hidden="true"></span>
+              <span>Ivoire</span>
+            </button>
+            <button class="banner-preset-btn" type="button" data-banner-preset="frost" aria-pressed="false">
+              <span class="banner-swatch swatch-frost" aria-hidden="true"></span>
+              <span>Givré</span>
+            </button>
+            <button class="banner-preset-btn" type="button" data-banner-preset="gold" aria-pressed="false">
+              <span class="banner-swatch swatch-gold" aria-hidden="true"></span>
+              <span>Impérial</span>
+            </button>
+            <button class="banner-preset-btn" type="button" data-banner-preset="forest" aria-pressed="false">
+              <span class="banner-swatch swatch-forest" aria-hidden="true"></span>
+              <span>Forêt</span>
+            </button>
+            <button id="profileFounderPresetBtn" class="banner-preset-btn founder-preset" type="button" data-banner-preset="founder" aria-pressed="false" hidden>
+              <span class="banner-swatch swatch-founder" aria-hidden="true"></span>
+              <span>👑 Fondateur</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="profile-field">
+          <div class="profile-label-row">
+            <label class="online-label" for="profilePseudoInput">Pseudo</label>
+            <span id="profilePseudoCount" class="profile-char-count">6/20</span>
+          </div>
+          <input id="profilePseudoInput" class="online-input" type="text" maxlength="20" autocomplete="nickname" placeholder="Ton pseudo">
+        </div>
+
+        <div class="profile-field">
+          <div class="profile-label-row">
+            <label class="online-label" for="profileBioInput">Bio / Devise</label>
+            <span id="profileBioCount" class="profile-char-count">0/60</span>
+          </div>
+          <input id="profileBioInput" class="online-input" type="text" maxlength="60" placeholder="Ex. Toujours prêt pour un 6 !">
+        </div>
+
+        <div class="profile-field">
+          <label class="online-label" for="profileCountrySelect">Pays / Drapeau</label>
+          <select id="profileCountrySelect" class="online-input profile-select"></select>
+        </div>
+
+        <div class="profile-creator-block">
+          <button id="profileCreatorToggleBtn" class="profile-text-link profile-creator-toggle" type="button" aria-expanded="false" aria-controls="profileCreatorDrawer">
+            Activer le statut Fondateur
+          </button>
+          <div id="profileCreatorDrawer" class="profile-creator-drawer" hidden>
+            <div class="profile-creator-row">
+              <input id="profileCreatorCodeInput" class="online-input" type="password" autocomplete="off" placeholder="Code créateur" aria-label="Code créateur">
+              <button id="profileCreatorVerifyBtn" class="ghost-button profile-compact-btn" type="button">Vérifier</button>
+            </div>
+            <p id="profileCreatorStatus" class="profile-creator-status" role="status" aria-live="polite"></p>
+          </div>
+        </div>
+
+        <p id="profileEditStatus" class="profile-edit-status" role="status" aria-live="polite"></p>
+
+        <div class="ui-modal-footer profile-footer-actions">
+          <button id="profileEditCancelBtn" class="btn-ivory-3d" type="button">Annuler</button>
+          <button id="profileEditSaveBtn" class="btn-forest-3d" type="submit">Enregistrer</button>
+        </div>
+      </form>
+    </section>
+  </div>
+
+  <!-- MINI-FENÊTRE : RÈGLES DU JEU -->
+  <div id="rulesModal" class="ui-modal" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="rulesTitle">
+    <section class="ui-modal-card rules-modal-card">
+      <header class="online-lobby-header">
+        <div>
+          <span class="modal-kicker">Aide rapide</span>
+          <h2 id="rulesTitle">Règles du Ludo</h2>
+        </div>
+        <button id="closeRulesBtn" class="modal-close-btn" type="button" aria-label="Fermer les règles">×</button>
+      </header>
+
+      <ul class="rules-list">
+        <li><strong>Sortir de la base :</strong> fais un <strong>6</strong> pour placer un pion sur ta case de départ et rejouer.</li>
+        <li><strong>Avancer &amp; capturer :</strong> atterris sur un pion adverse hors case protégée pour le renvoyer à sa base et rejouer.</li>
+        <li><strong>Cases étoile :</strong> les cases étoilées sont protégées — aucune capture possible.</li>
+        <li><strong>Ponts (blocages) :</strong> deux pions alliés ou plus forment un blocage qu'un groupe plus petit ne peut pas traverser.</li>
+        <li><strong>Victoire :</strong> amène tes 4 pions exactement au centre du plateau pour remporter la partie.</li>
+      </ul>
+
+      <div class="ui-modal-footer single">
+        <button id="closeRulesFooterBtn" class="btn-forest-3d" type="button">Compris</button>
+      </div>
+    </section>
+  </div>
+
   <aside id="onlineChatPanel" class="online-chat-panel" hidden aria-label="Chat écrit de la partie">
     <header class="online-chat-header">
-      <div><span class="modal-kicker">CHAT ÉCRIT</span><strong>Messages de la partie</strong></div>
+      <div><span class="modal-kicker">Chat écrit</span><strong>Messages de la partie</strong></div>
       <button id="closeOnlineChatBtn" class="modal-close-btn" type="button" aria-label="Fermer le chat">×</button>
     </header>
     <ol id="onlineChatMessages" class="online-chat-messages" role="log" aria-live="polite" aria-relevant="additions"></ol>
     <form id="onlineChatForm" class="online-chat-form">
       <label class="sr-only" for="onlineChatInput">Écrire un message</label>
       <input id="onlineChatInput" class="online-input" type="text" maxlength="200" autocomplete="off" placeholder="Écrire un message…">
-      <button class="btn-primary-ruby" type="submit">Envoyer</button>
+      <button class="btn-forest-3d" type="submit">Envoyer</button>
     </form>
   </aside>
 
   <div id="winnerOverlay" class="winner-overlay" hidden aria-hidden="true">
     <section class="winner-card" role="dialog" aria-labelledby="winnerName">
-      <div class="winner-medal" aria-hidden="true">🏆</div>
+      <div class="winner-medal" aria-hidden="true">
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+      </div>
       <h2 id="winnerName">Joueur rouge</h2>
       <p class="winner-subtitle">remporte la partie</p>
       <div class="winner-color-dot" id="winnerColorDot"></div>
-      <button class="btn-primary-ruby" id="playAgainButton" type="button">Nouvelle partie</button>
-      <button class="ghost-button" id="backToHomeFromWin" type="button">Retour à l'accueil</button>
+      <div id="rankedResultCard" class="ranked-result-card" hidden aria-live="polite">
+        <div class="ranked-result-top">
+          <strong id="rankedResultDelta" class="ranked-delta-value">+0 Elo</strong>
+          <span id="rankedPromotedBadge" class="ranked-promoted-badge" hidden>Nouveau palier !</span>
+        </div>
+        <div class="ranked-result-meta">
+          <span id="rankedResultEloLine" class="ranked-elo-line">1000 → 1000 Elo</span>
+          <span id="rankedResultTierBadge" class="tier-badge tier-silver">Argent</span>
+        </div>
+        <p id="rankedResultReason" class="ranked-result-reason" hidden></p>
+      </div>
+      <button class="btn-forest-3d" id="playAgainButton" type="button">Revanche</button>
+      <button class="btn-forest-3d" id="rankedPlayAgainBtn" type="button" hidden>Rejouer un classé</button>
+      <button class="btn-ivory-3d" id="rankedViewLeaderboardBtn" type="button" hidden>Voir le classement</button>
+      <p id="rematchStatus" class="winner-rematch-status" hidden aria-live="polite"></p>
+      <button class="btn-ivory-3d" id="backToHomeFromWin" type="button">Retour à l'accueil</button>
+    </section>
+  </div>
+
+  <!-- MINI-FENÊTRE : MATCHMAKING 1V1 CLASSÉ ELO -->
+  <div id="rankedModal" class="ui-modal" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="rankedModalTitle">
+    <section class="ui-modal-card ranked-modal-card">
+      <header class="online-lobby-header">
+        <div>
+          <span class="modal-kicker">Compétitif en ligne</span>
+          <h2 id="rankedModalTitle">1v1 Classé · Elo</h2>
+        </div>
+        <button id="closeRankedModalBtn" class="modal-close-btn" type="button" aria-label="Fermer le mode classé">×</button>
+      </header>
+
+      <div id="rankedIdleView" class="ranked-view">
+        <div class="ranked-player-summary">
+          <div class="ranked-summary-left">
+            <span class="ranked-summary-label">Ton profil classé</span>
+            <div class="ranked-summary-name">
+              <strong id="rankedMyPseudo">Joueur</strong>
+              <span id="rankedMyFounderBadge" class="founder-badge founder-badge-compact" hidden>👑 Fondateur</span>
+            </div>
+            <small id="rankedMyRecord" class="ranked-summary-record">0 V · 0 D · Série 0</small>
+          </div>
+          <div class="ranked-summary-right">
+            <span id="rankedMyTierBadge" class="tier-badge tier-silver">Argent</span>
+            <strong id="rankedMyElo" class="ranked-elo-big">1000</strong>
+          </div>
+        </div>
+        <p class="ranked-intro-copy">Affronte un vrai joueur en ligne (1v1 rouge vs bleu). Ton Elo évolue automatiquement selon la formule officielle (K = 32) côté serveur.</p>
+        <div class="ui-modal-footer single">
+          <button id="rankedSearchBtn" class="btn-forest-3d" type="button">Chercher un adversaire</button>
+        </div>
+        <div class="profile-secondary-links">
+          <button id="rankedOpenLeaderboardBtn" class="profile-text-link" type="button">Voir le classement mondial</button>
+        </div>
+      </div>
+
+      <div id="rankedSearchingView" class="ranked-view" hidden>
+        <div class="ranked-search-stage" aria-live="polite">
+          <div class="ranked-radar-ring" aria-hidden="true">
+            <span class="ranked-radar-core"></span>
+          </div>
+          <strong class="ranked-search-title">Recherche d’un adversaire…</strong>
+          <div class="ranked-search-meta">
+            <span id="rankedTimer" class="ranked-timer">00:00</span>
+            <span aria-hidden="true">·</span>
+            <span id="rankedQueueCount">1 joueur en file</span>
+          </div>
+        </div>
+        <div class="ui-modal-footer single">
+          <button id="rankedCancelBtn" class="btn-ivory-3d" type="button">Annuler</button>
+        </div>
+      </div>
+
+      <div id="rankedMatchedView" class="ranked-view" hidden>
+        <p class="ranked-matched-kicker">Match trouvé !</p>
+        <div class="ranked-vs-card">
+          <div class="ranked-vs-player">
+            <span id="vsMeFlag" class="ranked-vs-flag">🇧🇫</span>
+            <strong id="vsMeName">Joueur</strong>
+            <span id="vsMeFounder" class="founder-badge founder-badge-compact" hidden>👑 Fondateur</span>
+            <span id="vsMeTier" class="tier-badge tier-silver">Argent</span>
+            <span id="vsMeElo" class="ranked-vs-elo">1000 Elo</span>
+          </div>
+          <span class="ranked-vs-sep" aria-hidden="true">VS</span>
+          <div class="ranked-vs-player">
+            <span id="vsOppFlag" class="ranked-vs-flag">🌍</span>
+            <strong id="vsOppName">Adversaire</strong>
+            <span id="vsOppFounder" class="founder-badge founder-badge-compact" hidden>👑 Fondateur</span>
+            <span id="vsOppTier" class="tier-badge tier-silver">Argent</span>
+            <span id="vsOppElo" class="ranked-vs-elo">1000 Elo</span>
+          </div>
+        </div>
+        <p class="ranked-starting-note">Chargement du plateau…</p>
+      </div>
+
+      <p id="rankedModalStatus" class="online-lobby-status" role="status" aria-live="polite"></p>
     </section>
   </div>
 
   <div id="onlineLobbyModal" class="online-lobby-modal" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="onlineLobbyTitle">
     <section class="online-lobby-card">
       <header class="online-lobby-header">
-        <div><span class="modal-kicker">SALLE PRIVÉE</span><h2 id="onlineLobbyTitle">monludo · Multijoueur</h2></div>
+        <div><span class="modal-kicker">Salle privée</span><h2 id="onlineLobbyTitle">monludo · En ligne</h2></div>
         <button type="button" class="modal-close-btn" id="closeOnlineLobbyBtn" aria-label="Fermer">×</button>
       </header>
       <div id="onlineLobbySetupView" class="online-lobby-section">
         <label class="online-label" for="onlinePlayerName">Ton pseudo</label>
         <input id="onlinePlayerName" class="online-input" type="text" maxlength="20" placeholder="Ex. Moussa" value="Joueur">
-        <div class="online-actions-row"><button type="button" class="btn-primary-ruby" id="createRoomBtn">Créer une salle</button></div>
+        <div class="online-actions-row"><button type="button" class="btn-forest-3d" id="createRoomBtn">Créer une salle</button></div>
         <div class="online-divider"><span>ou rejoindre une salle</span></div>
         <div class="online-join-row">
           <input id="joinRoomCodeInput" class="online-input" type="text" maxlength="12" placeholder="Code (ex. LUDO-A7K29)" aria-label="Code de la salle">
@@ -293,12 +885,16 @@
       <div id="onlineLobbyWaitView" class="online-lobby-section" hidden>
         <div class="online-room-code-box">
           <div><span class="online-label">Code de la salle</span><strong id="onlineRoomCodeDisplay" class="online-room-code">—</strong></div>
-          <button type="button" class="ghost-button" id="copyRoomCodeBtn">Copier</button>
+          <div class="online-invite-actions">
+            <button type="button" class="ghost-button" id="copyRoomCodeBtn">Copier</button>
+            <button type="button" class="ghost-button online-copy-link-btn" id="copyInviteLinkBtn">Copier le lien</button>
+            <button type="button" class="ghost-button online-share-link-btn" id="shareInviteLinkBtn" hidden>Partager</button>
+          </div>
         </div>
         <div class="online-players-header"><span>Joueurs dans la salle</span><span id="onlinePlayersCount">0/4</span></div>
         <ul id="onlinePlayersList" class="online-players-list"></ul>
         <div class="online-actions-row">
-          <button type="button" class="btn-primary-ruby" id="startOnlineGameBtn" disabled hidden>Démarrer la partie</button>
+          <button type="button" class="btn-forest-3d" id="startOnlineGameBtn" disabled hidden>Démarrer la partie</button>
           <button type="button" class="ghost-button" id="startWarmupGameBtn" hidden>Jouer contre des bots en attendant</button>
           <button type="button" class="ghost-button" id="leaveOnlineRoomBtn">Quitter la salle</button>
         </div>
@@ -308,65 +904,92 @@
   </div>
 
   <div id="rankingModal" class="ranking-modal" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="rankingTitle">
-    <section class="ranking-card">
+    <section class="ranking-card ranking-card-wide">
       <header class="online-lobby-header">
-        <div><span class="modal-kicker">CLASSEMENT LOCAL</span><h2 id="rankingTitle">Votre classement</h2></div>
+        <div><span class="modal-kicker">Compétition</span><h2 id="rankingTitle">Classement</h2></div>
         <button type="button" class="modal-close-btn" id="closeRankingBtn" aria-label="Fermer le classement">×</button>
       </header>
-      <label class="online-label" for="rankingPseudoInput">Ton pseudo</label>
-      <div class="ranking-pseudo-row">
-        <input id="rankingPseudoInput" class="online-input" type="text" maxlength="20" placeholder="Joueur">
-        <button id="saveRankingPseudoBtn" class="ghost-button" type="button">Enregistrer</button>
+
+      <div class="config-tabs ranking-tabs" role="tablist" aria-label="Type de classement">
+        <button id="rankingTabGlobal" class="config-tab active" type="button" role="tab" aria-selected="true" aria-controls="rankingPanelGlobal">Classement Mondial (Elo)</button>
+        <button id="rankingTabLocal" class="config-tab" type="button" role="tab" aria-selected="false" aria-controls="rankingPanelLocal">Local / Bots</button>
       </div>
-      <div class="ranking-table-wrap">
-        <table class="ranking-table">
-          <thead><tr><th scope="col">Rang</th><th scope="col">Joueur</th><th scope="col">Points</th><th scope="col">Victoires</th></tr></thead>
-          <tbody><tr>
-            <td><span class="ranking-rank">1</span></td>
-            <td id="rankingPseudo">Joueur</td>
-            <td id="rankingPoints">1000</td>
-            <td id="rankingWins">0</td>
-          </tr></tbody>
-        </table>
+
+      <div id="rankingPanelGlobal" class="ranking-panel" role="tabpanel" aria-labelledby="rankingTabGlobal">
+        <div class="global-lb-toolbar">
+          <span id="globalLeaderboardStatus" class="room-list-status" aria-live="polite">Chargement du classement…</span>
+          <button id="refreshLeaderboardBtn" class="ghost-button profile-compact-btn" type="button">Rafraîchir</button>
+        </div>
+        <div id="globalPodium" class="global-podium" aria-label="Top 3 mondial" hidden></div>
+        <div class="ranking-table-wrap">
+          <table class="ranking-table global-leaderboard-table">
+            <thead>
+              <tr>
+                <th scope="col">#</th>
+                <th scope="col">Joueur</th>
+                <th scope="col">Palier</th>
+                <th scope="col">V/D</th>
+                <th scope="col">Elo</th>
+              </tr>
+            </thead>
+            <tbody id="globalLeaderboardBody"></tbody>
+          </table>
+        </div>
+        <p class="ranking-note">Classement mondial calculé de façon autoritaire par le serveur (formule Elo K = 32).</p>
       </div>
-      <p id="rankingRecord" class="ranking-record">0 victoire(s) · 0 défaite(s)</p>
-      <p id="rankingStreak" class="ranking-streak">Série : aucune</p>
-      <p class="ranking-note">Les résultats de 1v1 Classé sont enregistrés sur cet appareil.</p>
+
+      <div id="rankingPanelLocal" class="ranking-panel" role="tabpanel" aria-labelledby="rankingTabLocal" hidden>
+        <label class="online-label" for="rankingPseudoInput">Ton pseudo</label>
+        <div class="ranking-pseudo-row">
+          <input id="rankingPseudoInput" class="online-input" type="text" maxlength="20" placeholder="Joueur">
+          <button id="saveRankingPseudoBtn" class="ghost-button" type="button">Enregistrer</button>
+        </div>
+        <div class="ranking-table-wrap">
+          <table class="ranking-table">
+            <thead><tr><th scope="col">Rang</th><th scope="col">Joueur</th><th scope="col">Points</th><th scope="col">Victoires</th></tr></thead>
+            <tbody><tr>
+              <td><span class="ranking-rank">1</span></td>
+              <td id="rankingPseudo">Joueur</td>
+              <td id="rankingPoints">1000</td>
+              <td id="rankingWins">0</td>
+            </tr></tbody>
+          </table>
+        </div>
+        <p id="rankingRecord" class="ranking-record">0 victoire(s) · 0 défaite(s)</p>
+        <p id="rankingStreak" class="ranking-streak">Série : aucune</p>
+        <p class="ranking-note">Statistiques hors ligne enregistrées uniquement sur cet appareil.</p>
+      </div>
     </section>
   </div>
 
+  <!-- BOUTIQUE (CATALOGUE PUR, SANS VOLET D'APERÇU PARASITE) -->
   <div id="shopModal" class="shop-modal" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="shopTitle">
     <section class="shop-card">
       <header class="shop-header">
-        <div><span class="modal-kicker">ATELIER MONLUDO</span><h2 id="shopTitle">Boutique &amp; Skins Joueur</h2></div>
-        <button id="closeShopBtn" class="modal-close-btn" type="button" aria-label="Fermer la boutique">×</button>
+        <div><span class="modal-kicker">Atelier monludo</span><h2 id="shopTitle">Boutique &amp; Skins</h2></div>
+        <div class="shop-header-right">
+          <button id="shopOpenProfileBtn" class="shop-profile-link" type="button">Mon Profil</button>
+          <button id="closeShopBtn" class="modal-close-btn" type="button" aria-label="Fermer la boutique">×</button>
+        </div>
       </header>
       <div class="shop-banner">
         <div>
-          <h3 class="shop-banner-title">Personnalise ta maison</h3>
-          <p class="shop-banner-sub">Chaque skin habille ta base 6×6, ton couloir, tes pions et leur traînée.</p>
+          <h3 class="shop-banner-title">Catalogue des packs</h3>
+          <p class="shop-banner-sub">Choisis un style pour ta maison, ton couloir et tes pions.</p>
         </div>
-        <span id="shopSkinCount" class="edition-pill">5 skins</span>
-      </div>
-      <div class="color-preview-bar">
-        <span class="color-preview-label">Aperçu couleur</span>
-        <div id="shopPreviewColors" class="color-dots-group" role="group" aria-label="Couleur pour l’aperçu">
-          <button class="preview-color-btn active" type="button" data-preview-color="red" aria-label="Aperçu rouge" aria-pressed="true"></button>
-          <button class="preview-color-btn" type="button" data-preview-color="blue" aria-label="Aperçu bleu" aria-pressed="false"></button>
-          <button class="preview-color-btn" type="button" data-preview-color="green" aria-label="Aperçu vert" aria-pressed="false"></button>
-          <button class="preview-color-btn" type="button" data-preview-color="yellow" aria-label="Aperçu jaune" aria-pressed="false"></button>
-        </div>
+        <span id="shopSkinCount" class="shop-count-label">5 skins</span>
       </div>
       <p id="shopStatus" class="shop-status" role="status" aria-live="polite"></p>
       <main id="skinsGrid" class="skins-grid" aria-label="Skins disponibles"></main>
     </section>
   </div>
 
+  <!-- OPTIONS (AUDIO + RELANCE AUTO SUR 6) -->
   <div id="settingsModal" class="shop-modal settings-modal" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
     <section class="settings-card">
       <header class="shop-header">
-        <div><span class="modal-kicker">PRÉFÉRENCES DE PARTIE</span><h2 id="settingsTitle">Son &amp; ambiance</h2></div>
-        <button id="closeSettingsBtn" class="modal-close-btn" type="button" aria-label="Fermer les paramètres">×</button>
+        <div><span class="modal-kicker">Préférences de partie</span><h2 id="settingsTitle">Options</h2></div>
+        <button id="closeSettingsBtn" class="modal-close-btn" type="button" aria-label="Fermer les options">×</button>
       </header>
       <label class="audio-setting-row" for="sfxEnabledToggle">
         <span class="audio-setting-copy"><strong>Bruitages</strong><small>Dé, déplacements, captures et victoire</small></span>
@@ -376,7 +999,17 @@
         <span class="audio-setting-copy"><strong>Ambiance Noël</strong><small>Quelques notes hivernales très douces</small></span>
         <input id="ambientEnabledToggle" class="audio-setting-toggle" type="checkbox">
       </label>
-      <p class="settings-audio-note">Les préférences sonores sont enregistrées sur cet appareil.</p>
+      <div class="audio-setting-row auto-six-option-row">
+        <span class="audio-setting-copy"><strong>Relance auto sur 6</strong><small>Relance le dé automatiquement après un 6 (local)</small></span>
+        <button id="autoSixButton" class="auto-six-toggle" type="button" aria-pressed="false" title="Relance automatiquement le dé à chaque 6">
+          <span aria-hidden="true">∞</span><span>Auto 6</span>
+        </button>
+      </div>
+      <label class="audio-setting-row" for="tableRotateToggle">
+        <span class="audio-setting-copy"><strong>Mode Table 180°</strong><small>Retourne les dés du haut pour jouer face à face (Pass &amp; Play)</small></span>
+        <input id="tableRotateToggle" class="audio-setting-toggle" type="checkbox" checked>
+      </label>
+      <p class="settings-audio-note">Les préférences sont enregistrées sur cet appareil.</p>
     </section>
   </div>
 
@@ -392,6 +1025,722 @@
   <script src="shared/game.js?v=1"></script>
   <script src="/socket.io/socket.io.js"></script>
   <script src="audio.js?v=1"></script>
-  <script src="script.js?v=17"></script>
+  <script src="script.js?v=21"></script>
+
+  <script>
+    (function () {
+      const configModal = document.getElementById("configModal");
+      const openConfigTrigger = document.getElementById("openConfigModalTrigger");
+      const closeConfigBtn = document.getElementById("closeConfigBtn");
+      const cancelConfigBtn = document.getElementById("cancelConfigBtn");
+      const confirmConfigBtn = document.getElementById("confirmConfigBtn");
+      const configTabBots = document.getElementById("configTabBots");
+      const configTabLocal = document.getElementById("configTabLocal");
+      const configPanelBots = document.getElementById("configPanelBots");
+      const configPanelLocal = document.getElementById("configPanelLocal");
+      const playNowButton = document.getElementById("playNowButton");
+
+      const profileModal = document.getElementById("profileModal");
+      const navProfile = document.getElementById("navProfile");
+      const closeProfileBtn = document.getElementById("closeProfileBtn");
+      const profileOpenShopBtn = document.getElementById("profileOpenShopBtn");
+      const profileOpenRankingBtn = document.getElementById("profileOpenRankingBtn");
+      const shopOpenProfileBtn = document.getElementById("shopOpenProfileBtn");
+      const closeShopBtn = document.getElementById("closeShopBtn");
+
+      const rulesModal = document.getElementById("rulesModal");
+      const helpButton = document.getElementById("helpButton");
+      const closeRulesBtn = document.getElementById("closeRulesBtn");
+      const closeRulesFooterBtn = document.getElementById("closeRulesFooterBtn");
+
+      function openModal(el, focusEl) {
+        if (!el) return;
+        el.hidden = false;
+        el.setAttribute("aria-hidden", "false");
+        if (focusEl) setTimeout(() => focusEl.focus(), 10);
+      }
+
+      function closeModal(el) {
+        if (!el) return;
+        el.hidden = true;
+        el.setAttribute("aria-hidden", "true");
+      }
+
+      function syncModalColors() {
+        const activeHome = document.querySelector(".color-choice.active[data-player-color]");
+        const color = activeHome ? activeHome.dataset.playerColor : "red";
+        document.querySelectorAll(".modal-color-btn[data-sync-color]").forEach(btn => {
+          const isMatch = btn.dataset.syncColor === color;
+          btn.classList.toggle("active", isMatch);
+          btn.setAttribute("aria-pressed", String(isMatch));
+        });
+      }
+
+      function setConfigTab(tab) {
+        const isBots = tab === "bots";
+        configTabBots.classList.toggle("active", isBots);
+        configTabBots.setAttribute("aria-selected", String(isBots));
+        configTabLocal.classList.toggle("active", !isBots);
+        configTabLocal.setAttribute("aria-selected", String(!isBots));
+        configPanelBots.hidden = !isBots;
+        configPanelLocal.hidden = isBots;
+        if (isBots) {
+          const duelBtn = document.querySelector('.mode-button[data-mode="1v1"]');
+          if (duelBtn && duelBtn.getAttribute("aria-pressed") !== "true") duelBtn.click();
+          const bcs = document.getElementById("botCountSetting");
+          if (bcs) bcs.hidden = false;
+        }
+      }
+
+      function openConfigModal() {
+        const fourBtn = document.querySelector('.mode-button[data-mode="four-players"]');
+        setConfigTab(fourBtn && fourBtn.getAttribute("aria-pressed") === "true" ? "local" : "bots");
+        syncModalColors();
+        openModal(configModal, closeConfigBtn);
+      }
+
+      if (openConfigTrigger) {
+        openConfigTrigger.addEventListener("click", function (event) {
+          event.stopPropagation();
+          event.preventDefault();
+          openConfigModal();
+        }, true);
+        openConfigTrigger.addEventListener("keydown", function (event) {
+          if (event.key === "Enter" || event.key === " ") {
+            event.stopPropagation();
+            event.preventDefault();
+            openConfigModal();
+          }
+        });
+      }
+
+      if (configTabBots) configTabBots.addEventListener("click", () => setConfigTab("bots"));
+      if (configTabLocal) configTabLocal.addEventListener("click", () => setConfigTab("local"));
+      if (closeConfigBtn) closeConfigBtn.addEventListener("click", () => closeModal(configModal));
+      if (cancelConfigBtn) cancelConfigBtn.addEventListener("click", () => closeModal(configModal));
+      if (configModal) configModal.addEventListener("click", (e) => { if (e.target === configModal) closeModal(configModal); });
+      if (confirmConfigBtn) confirmConfigBtn.addEventListener("click", () => {
+        closeModal(configModal);
+        if (playNowButton) playNowButton.click();
+      });
+
+      document.querySelectorAll(".modal-color-btn[data-sync-color]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const homeBtn = document.querySelector('.color-choice[data-player-color="' + btn.dataset.syncColor + '"]');
+          if (homeBtn) homeBtn.click();
+          syncModalColors();
+        });
+      });
+
+      document.querySelectorAll(".color-choice[data-player-color]").forEach(btn => {
+        btn.addEventListener("click", syncModalColors);
+      });
+
+      function syncProfile() {
+        try {
+          if (typeof window.setProfileModalMode === "function") {
+            window.setProfileModalMode("view");
+          }
+          if (typeof window.refreshProfileModal === "function") {
+            window.refreshProfileModal();
+            return;
+          }
+        } catch (_) {}
+      }
+
+      if (navProfile) {
+        navProfile.addEventListener("click", function (event) {
+          event.stopPropagation();
+          event.preventDefault();
+          syncProfile();
+          openModal(profileModal, closeProfileBtn);
+        }, true);
+      }
+      if (closeProfileBtn) closeProfileBtn.addEventListener("click", () => {
+        if (typeof window.setProfileModalMode === "function") window.setProfileModalMode("view");
+        closeModal(profileModal);
+      });
+      if (profileModal) profileModal.addEventListener("click", (e) => {
+        if (e.target === profileModal) {
+          if (typeof window.setProfileModalMode === "function") window.setProfileModalMode("view");
+          closeModal(profileModal);
+        }
+      });
+      if (profileOpenShopBtn) profileOpenShopBtn.addEventListener("click", () => {
+        closeModal(profileModal);
+        const navShop = document.getElementById("navShop");
+        if (navShop) navShop.click();
+      });
+      if (profileOpenRankingBtn) profileOpenRankingBtn.addEventListener("click", () => {
+        closeModal(profileModal);
+        const navRanking = document.getElementById("navRanking");
+        if (navRanking) navRanking.click();
+      });
+      if (shopOpenProfileBtn) shopOpenProfileBtn.addEventListener("click", () => {
+        if (closeShopBtn) closeShopBtn.click();
+        syncProfile();
+        openModal(profileModal, closeProfileBtn);
+      });
+
+      if (helpButton) {
+        helpButton.addEventListener("click", function (event) {
+          event.stopPropagation();
+          event.preventDefault();
+          openModal(rulesModal, closeRulesBtn);
+        }, true);
+      }
+      if (closeRulesBtn) closeRulesBtn.addEventListener("click", () => closeModal(rulesModal));
+      if (closeRulesFooterBtn) closeRulesFooterBtn.addEventListener("click", () => closeModal(rulesModal));
+      if (rulesModal) rulesModal.addEventListener("click", (e) => { if (e.target === rulesModal) closeModal(rulesModal); });
+
+      document.addEventListener("keydown", function (event) {
+        if (event.key !== "Escape") return;
+        if (configModal && !configModal.hidden) closeModal(configModal);
+        if (profileModal && !profileModal.hidden) closeModal(profileModal);
+        if (rulesModal && !rulesModal.hidden) closeModal(rulesModal);
+      });
+
+      /* Sync subtle "Dernier : X" pill visibility (hidden when "—") */
+      const lastRollVal = document.getElementById("lastResultValue");
+      const lastRollPill = document.getElementById("lastRollPill");
+      function syncLastRoll() {
+        if (!lastRollVal || !lastRollPill) return;
+        const txt = (lastRollVal.textContent || "").trim();
+        lastRollPill.dataset.hasRoll = (txt && txt !== "—" && txt !== "-") ? "true" : "false";
+      }
+      if (lastRollVal) {
+        new MutationObserver(syncLastRoll).observe(lastRollVal, { childList: true, characterData: true, subtree: true });
+        syncLastRoll();
+      }
+
+      /* Sync active house glow on #ludoBoard */
+      const playersCard = document.querySelector(".players-card");
+      const ludoBoard = document.getElementById("ludoBoard");
+      function syncActiveHouse() {
+        if (!ludoBoard) return;
+        const activeRow = document.querySelector(".player-row.active-player");
+        if (activeRow && activeRow.dataset.color) {
+          ludoBoard.dataset.activeColor = activeRow.dataset.color;
+        } else {
+          delete ludoBoard.dataset.activeColor;
+        }
+      }
+      if (playersCard) {
+        new MutationObserver(syncActiveHouse).observe(playersCard, { attributes: true, subtree: true, attributeFilter: ["class"] });
+        syncActiveHouse();
+      }
+
+      /* ================================================================
+         MODE TABLE — Pass & Play local (2, 3 et 4 joueurs humains)
+         Aucune duplication métier : les dés personnels appellent #diceButton.
+         ================================================================ */
+      const TABLE_ROTATE_KEY = "monludo_table_rotate_180";
+      const gameScreenEl = document.getElementById("gameScreen");
+      const tableTopBar = document.getElementById("tableTopBar");
+      const tableModeText = document.getElementById("tableModeText");
+      const tableDocksTop = document.getElementById("tableDocksTop");
+      const tableDocksBottom = document.getElementById("tableDocksBottom");
+      const tableCornersLayer = document.getElementById("tableCornersLayer");
+      const tableMenuBtn = document.getElementById("tableMenuBtn");
+      const tableSoundBtn = document.getElementById("tableSoundBtn");
+      const tableResetBtn = document.getElementById("tableResetBtn");
+      const tableRotateBtn = document.getElementById("tableRotateBtn");
+      const tableRotateToggle = document.getElementById("tableRotateToggle");
+      const edgeMenuBtn = document.getElementById("edgeMenuBtn");
+      const edgeSoundBtn = document.getElementById("edgeSoundBtn");
+      const diceButtonEl = document.getElementById("diceButton");
+      const diceCubeEl = document.getElementById("diceCube");
+      const soundButtonEl = document.getElementById("soundButton");
+      const restartButtonEl = document.getElementById("restartButton");
+      const backHomeButtonEl = document.getElementById("backHomeButton");
+      const localTableButtons = document.querySelectorAll(".local-table-btn[data-local-table-count]");
+
+      const COLOR_CORNER = { red: "tl", green: "tr", yellow: "bl", blue: "br" };
+      const COLOR_LABEL = { red: "Rouge", green: "Vert", blue: "Bleu", yellow: "Jaune" };
+      const CORNER_ORDER = ["tl", "tr", "bl", "br"];
+
+      let activeConfigTab = "bots";
+      let selectedLocalCount = 2;
+      let tableRotate180 = true;
+      let lastRollOwnerColor = null;
+      const dockLastFace = { red: 1, green: 1, blue: 1, yellow: 1 };
+
+      try {
+        const storedRotate = localStorage.getItem(TABLE_ROTATE_KEY);
+        if (storedRotate === "false") tableRotate180 = false;
+        else if (storedRotate === "true") tableRotate180 = true;
+      } catch (_) {}
+
+      function applyTableRotateUI() {
+        if (gameScreenEl) gameScreenEl.dataset.tableRotate = String(tableRotate180);
+        if (tableRotateBtn) {
+          tableRotateBtn.classList.toggle("is-active", tableRotate180);
+          tableRotateBtn.setAttribute("aria-pressed", String(tableRotate180));
+        }
+        if (tableRotateToggle) tableRotateToggle.checked = tableRotate180;
+        const cornerRotate = document.getElementById("cornerRotateBtn");
+        if (cornerRotate) {
+          cornerRotate.classList.toggle("is-active", tableRotate180);
+          cornerRotate.setAttribute("aria-pressed", String(tableRotate180));
+        }
+      }
+
+      function toggleTableRotate(forceValue) {
+        tableRotate180 = typeof forceValue === "boolean" ? forceValue : !tableRotate180;
+        try { localStorage.setItem(TABLE_ROTATE_KEY, String(tableRotate180)); } catch (_) {}
+        applyTableRotateUI();
+      }
+
+      function syncSoundIcons() {
+        const on = !soundButtonEl || soundButtonEl.getAttribute("aria-pressed") !== "false";
+        [tableSoundBtn, edgeSoundBtn, document.getElementById("cornerSoundBtn")].forEach(btn => {
+          if (!btn) return;
+          btn.classList.toggle("is-muted", !on);
+          btn.setAttribute("aria-pressed", String(on));
+          btn.setAttribute("aria-label", on ? "Couper le son" : "Activer le son");
+          const span = btn.querySelector("span");
+          if (span && btn.id === "cornerSoundBtn") span.textContent = on ? "Son" : "Muet";
+        });
+      }
+
+      function isPassAndPlayLocal() {
+        try {
+          if (typeof estPartieLocale !== "function" || !estPartieLocale()) return false;
+          if (typeof MATCH_CONFIG === "undefined" || MATCH_CONFIG.modeId !== "four-players") return false;
+          if (typeof gameState === "undefined" || !gameState) return false;
+          const active = typeof turnOrderForState === "function" ? turnOrderForState(gameState) : (gameState.activePlayers || []);
+          if (!Array.isArray(active) || active.length < 2 || active.length > 4) return false;
+          return typeof estBot === "function" ? active.every(c => !estBot(c)) : false;
+        } catch (_) {
+          return false;
+        }
+      }
+
+      function updateLocalCountButtons() {
+        localTableButtons.forEach(btn => {
+          const isMatch = Number(btn.dataset.localTableCount) === selectedLocalCount;
+          btn.classList.toggle("active", isMatch);
+          btn.setAttribute("aria-pressed", String(isMatch));
+        });
+      }
+
+      localTableButtons.forEach(btn => {
+        btn.addEventListener("click", () => {
+          selectedLocalCount = Number(btn.dataset.localTableCount) || 2;
+          updateLocalCountButtons();
+        });
+      });
+
+      /* Hook sur les onglets de #configModal pour distinguer Bots vs Pass & Play */
+      if (configTabBots) configTabBots.addEventListener("click", () => { activeConfigTab = "bots"; });
+      if (configTabLocal) configTabLocal.addEventListener("click", () => { activeConfigTab = "local"; updateLocalCountButtons(); });
+
+      function computeLocalPassPlaySeats(count, anchorColor) {
+        const order = typeof PLAYER_ORDER !== "undefined" ? PLAYER_ORDER : ["red", "green", "blue", "yellow"];
+        const seatHuman = typeof SEAT_TYPE !== "undefined" ? SEAT_TYPE.HUMAN : "human";
+        const seatInactive = typeof SEAT_TYPE !== "undefined" ? SEAT_TYPE.INACTIVE : "inactive";
+        const seats = {};
+        order.forEach(c => { seats[c] = seatInactive; });
+        const anchor = order.includes(anchorColor) ? anchorColor : "red";
+        let chosen;
+        if (count === 2) {
+          const opp = (typeof OPPOSITE_PLAYER_COLOR !== "undefined" && OPPOSITE_PLAYER_COLOR[anchor]) || "blue";
+          chosen = [anchor, opp];
+        } else if (count === 3) {
+          const idx = order.indexOf(anchor);
+          chosen = [order[idx], order[(idx + 1) % 4], order[(idx + 2) % 4]];
+        } else {
+          chosen = order.slice();
+        }
+        chosen.forEach(c => { seats[c] = seatHuman; });
+        return { seats, chosen };
+      }
+
+      function startPassAndPlay(count) {
+        const safeCount = (count === 2 || count === 3 || count === 4) ? count : 4;
+        const anchorColor = document.querySelector(".color-choice.active[data-player-color]")?.dataset.playerColor || "red";
+        if (typeof showGameScreen !== "function" || typeof configurerSieges !== "function" || typeof recommencerPartie !== "function") {
+          return;
+        }
+        showGameScreen("four-players");
+        const { seats, chosen } = computeLocalPassPlaySeats(safeCount, anchorColor);
+        configurerSieges(seats);
+        MATCH_CONFIG.label = "Pass & Play · " + safeCount + " joueurs";
+        lastRollOwnerColor = null;
+        dockLastFace.red = dockLastFace.green = dockLastFace.blue = dockLastFace.yellow = 1;
+        recommencerPartie();
+        if (gameState && Array.isArray(gameState.activePlayers)) {
+          const startIdx = gameState.activePlayers.indexOf(anchorColor);
+          if (startIdx >= 0) gameState.currentPlayerIndex = startIdx;
+          if (typeof updatePlayerPanel === "function") updatePlayerPanel();
+          if (typeof updateActionPanel === "function") updateActionPanel();
+          if (typeof setGameMessage === "function") {
+            const pName = (typeof PLAYERS !== "undefined" && PLAYERS[anchorColor]) ? PLAYERS[anchorColor].name.toLowerCase() : anchorColor;
+            setGameMessage("Au tour du " + pName + ". Lance le dé.");
+          }
+        }
+        if (gameModeLabel) gameModeLabel.textContent = "Pass & Play · " + chosen.length + " joueurs";
+        syncTableLayout();
+      }
+
+      /* Intercepte "Valider & Lancer" si l'onglet Pass & Play local est sélectionné */
+      if (confirmConfigBtn) {
+        confirmConfigBtn.addEventListener("click", function (event) {
+          if (activeConfigTab === "local") {
+            event.stopPropagation();
+            event.preventDefault();
+            closeModal(configModal);
+            startPassAndPlay(selectedLocalCount);
+          }
+        }, true);
+      }
+
+      /* Si on revient d'un Pass & Play et qu'on clique "Jouer contre des bots", revenir en mode 1v1 bots */
+      if (playNowButton) {
+        playNowButton.addEventListener("click", function () {
+          if (typeof selectedModeId !== "undefined" && selectedModeId === "four-players") {
+            const duelBtn = document.querySelector('.mode-button[data-mode="1v1"]');
+            if (duelBtn) duelBtn.click();
+          }
+        }, true);
+      }
+
+      function buildDieMarkup() {
+        let pips = "";
+        for (let i = 0; i < 9; i++) pips += '<span class="pip"></span>';
+        return '<div class="table-dice-cube" data-value="1" aria-hidden="true"><div class="dice-face">' + pips + '</div></div>';
+      }
+
+      function setDockDieFace(cube, value) {
+        if (!cube) return;
+        const safeVal = Math.min(6, Math.max(1, Number(value) || 1));
+        cube.dataset.value = String(safeVal);
+        const patterns = typeof DICE_PIP_PATTERNS !== "undefined"
+          ? DICE_PIP_PATTERNS
+          : { 1:[5], 2:[1,9], 3:[1,5,9], 4:[1,3,7,9], 5:[1,3,5,7,9], 6:[1,3,4,6,7,9] };
+        const activePips = new Set(patterns[safeVal] || [5]);
+        cube.querySelectorAll(".pip").forEach((pip, idx) => {
+          pip.classList.toggle("active", activePips.has(idx + 1));
+        });
+      }
+
+      function createDockElement(color, playerNumber, isTopRow, isTwoPlayerPortrait) {
+        const dock = document.createElement("div");
+        dock.className = "table-dock" + (isTwoPlayerPortrait ? " table-dock-wide" : "");
+        dock.dataset.color = color;
+        dock.dataset.row = isTopRow ? "top" : "bottom";
+        const displayName = (isTwoPlayerPortrait ? "Joueur " + playerNumber : "J" + playerNumber + " · " + (COLOR_LABEL[color] || color));
+        dock.innerHTML =
+          '<div class="table-dock-info">' +
+            '<span class="table-dock-avatar ' + color + '" aria-hidden="true">' + (COLOR_LABEL[color] || color)[0] + '</span>' +
+            '<div class="table-dock-meta">' +
+              '<span class="table-dock-name">' + displayName + '</span>' +
+              '<span class="table-dock-score">0/4</span>' +
+            '</div>' +
+          '</div>' +
+          '<button class="table-dock-die-btn" type="button" data-dock-color="' + color + '" aria-label="Lancer le dé ' + (COLOR_LABEL[color] || color) + '">' +
+            buildDieMarkup() +
+          '</button>' +
+          '<span class="table-dock-badge">À TOI</span>' +
+          '<span class="table-dock-hint">TAPER POUR LANCER</span>';
+
+        const triggerRoll = function () {
+          if (!isPassAndPlayLocal() || !gameState || gameState.winner) return;
+          if (typeof currentPlayerColor !== "function" || currentPlayerColor() !== color) return;
+          if (gameState.isRolling || gameState.isAnimatingMove || gameState.diceRolled) return;
+          lastRollOwnerColor = color;
+          if (diceButtonEl && !diceButtonEl.disabled) diceButtonEl.click();
+        };
+
+        dock.addEventListener("click", (e) => {
+          if (e.target.closest(".table-dock-die-btn")) return;
+          triggerRoll();
+        });
+        const dieBtn = dock.querySelector(".table-dock-die-btn");
+        if (dieBtn) dieBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          triggerRoll();
+        });
+
+        setDockDieFace(dock.querySelector(".table-dice-cube"), dockLastFace[color]);
+        return dock;
+      }
+
+      function createVacantCornerToolbar() {
+        const box = document.createElement("div");
+        box.className = "table-corner-toolbar";
+        box.setAttribute("aria-label", "Outils de table");
+        box.innerHTML =
+          '<button id="cornerMenuBtn" class="corner-tool-btn" type="button" aria-label="Menu">' +
+            '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>' +
+            '<span>Pause</span>' +
+          '</button>' +
+          '<button id="cornerSoundBtn" class="corner-tool-btn" type="button" aria-pressed="true" aria-label="Son">' +
+            '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>' +
+            '<span>Son</span>' +
+          '</button>' +
+          '<button id="cornerRulesBtn" class="corner-tool-btn" type="button" aria-label="Règles">' +
+            '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>' +
+            '<span>Règles</span>' +
+          '</button>' +
+          '<button id="cornerRotateBtn" class="corner-tool-btn" type="button" aria-pressed="' + String(tableRotate180) + '" aria-label="Rotation 180°">' +
+            '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>' +
+            '<span>180°</span>' +
+          '</button>';
+
+        box.querySelector("#cornerMenuBtn")?.addEventListener("click", () => { if (backHomeButtonEl) backHomeButtonEl.click(); });
+        box.querySelector("#cornerSoundBtn")?.addEventListener("click", () => { if (soundButtonEl) soundButtonEl.click(); syncSoundIcons(); });
+        box.querySelector("#cornerRulesBtn")?.addEventListener("click", () => { openModal(rulesModal, closeRulesBtn); });
+        box.querySelector("#cornerRotateBtn")?.addEventListener("click", () => toggleTableRotate());
+        return box;
+      }
+
+      function renderTableDocksSignature(active) {
+        const isPortrait = window.matchMedia("(max-width: 600px)").matches;
+        return active.join(",") + "|" + (isPortrait ? "P" : "L");
+      }
+
+      let lastRenderedSignature = "";
+
+      function syncTableLayout() {
+        if (!gameScreenEl) return;
+        const activeMode = isPassAndPlayLocal();
+        if (!activeMode) {
+          delete gameScreenEl.dataset.tableMode;
+          delete gameScreenEl.dataset.playerCount;
+          if (tableTopBar) tableTopBar.hidden = true;
+          if (tableDocksTop) tableDocksTop.hidden = true;
+          if (tableDocksBottom) tableDocksBottom.hidden = true;
+          if (tableCornersLayer) tableCornersLayer.hidden = true;
+          if (edgeMenuBtn) edgeMenuBtn.hidden = true;
+          if (edgeSoundBtn) edgeSoundBtn.hidden = true;
+          lastRenderedSignature = "";
+          return;
+        }
+
+        const active = turnOrderForState(gameState);
+        const count = active.length;
+        const isPortraitPhone = window.matchMedia("(max-width: 600px)").matches;
+
+        gameScreenEl.dataset.tableMode = "true";
+        gameScreenEl.dataset.playerCount = String(count);
+        applyTableRotateUI();
+        if (tableTopBar) tableTopBar.hidden = false;
+        if (tableModeText) tableModeText.textContent = "Pass & Play · " + count + " joueurs";
+        if (edgeMenuBtn) edgeMenuBtn.hidden = !(isPortraitPhone && count === 2);
+        if (edgeSoundBtn) edgeSoundBtn.hidden = !(isPortraitPhone && count === 2);
+
+        const sig = renderTableDocksSignature(active);
+        if (sig !== lastRenderedSignature) {
+          lastRenderedSignature = sig;
+          if (tableDocksTop) tableDocksTop.innerHTML = "";
+          if (tableDocksBottom) tableDocksBottom.innerHTML = "";
+          if (tableCornersLayer) {
+            tableCornersLayer.querySelectorAll(".table-corner-slot").forEach(s => { s.innerHTML = ""; });
+          }
+
+          if (isPortraitPhone) {
+            if (tableDocksTop) tableDocksTop.hidden = false;
+            if (tableDocksBottom) tableDocksBottom.hidden = false;
+            if (tableCornersLayer) tableCornersLayer.hidden = true;
+
+            if (count === 2) {
+              // Joueur 1 en bas (couleur choisie), Joueur 2 en haut (face à face)
+              const chosenAnchor = typeof selectedPlayerColor !== "undefined" && active.includes(selectedPlayerColor)
+                ? selectedPlayerColor
+                : active[0];
+              const p1Color = chosenAnchor;
+              const p2Color = active.find(c => c !== chosenAnchor) || active[1];
+              tableDocksTop.appendChild(createDockElement(p2Color, 2, true, true));
+              tableDocksBottom.appendChild(createDockElement(p1Color, 1, false, true));
+              tableDocksTop.dataset.count = "1";
+              tableDocksBottom.dataset.count = "1";
+            } else {
+              // 3 ou 4 joueurs portrait : regrouper selon les maisons haut (red, green) / bas (yellow, blue)
+              const topColors = active.filter(c => c === "red" || c === "green").sort((a, b) => (a === "red" ? -1 : 1));
+              const botColors = active.filter(c => c === "yellow" || c === "blue").sort((a, b) => (a === "yellow" ? -1 : 1));
+              // Garantir au moins 1 dock en haut et 1 en bas
+              topColors.forEach(c => {
+                tableDocksTop.appendChild(createDockElement(c, active.indexOf(c) + 1, true, topColors.length === 1));
+              });
+              botColors.forEach(c => {
+                tableDocksBottom.appendChild(createDockElement(c, active.indexOf(c) + 1, false, botColors.length === 1));
+              });
+              tableDocksTop.dataset.count = String(topColors.length);
+              tableDocksBottom.dataset.count = String(botColors.length);
+            }
+          } else {
+            // Tablette / Paysage / Desktop : 4 coins extérieurs autour du plateau
+            if (tableDocksTop) tableDocksTop.hidden = true;
+            if (tableDocksBottom) tableDocksBottom.hidden = true;
+            if (tableCornersLayer) tableCornersLayer.hidden = false;
+
+            const filledCorners = new Set();
+            active.forEach((c, idx) => {
+              const corner = COLOR_CORNER[c] || CORNER_ORDER[idx];
+              filledCorners.add(corner);
+              const isTop = corner === "tl" || corner === "tr";
+              const slot = tableCornersLayer.querySelector('.table-corner-slot[data-corner="' + corner + '"]');
+              if (slot) slot.appendChild(createDockElement(c, idx + 1, isTop, false));
+            });
+
+            if (count === 3) {
+              const vacant = CORNER_ORDER.find(k => !filledCorners.has(k));
+              const slot = vacant ? tableCornersLayer.querySelector('.table-corner-slot[data-corner="' + vacant + '"]') : null;
+              if (slot) slot.appendChild(createVacantCornerToolbar());
+            }
+          }
+          syncSoundIcons();
+        }
+
+        syncTableDocksState();
+      }
+
+      function syncTableDocksState() {
+        if (!isPassAndPlayLocal() || !gameState) return;
+        const turnColor = typeof currentPlayerColor === "function" ? currentPlayerColor() : null;
+        const isRolling = !!gameState.isRolling;
+        const isRolled = !!gameState.diceRolled;
+        const isWinner = !!gameState.winner;
+
+        document.querySelectorAll(".table-dock[data-color]").forEach(dock => {
+          const color = dock.dataset.color;
+          const isTurn = !isWinner && color === turnColor;
+          const canRoll = isTurn && !isRolled && !isRolling && !gameState.isAnimatingMove;
+          const arrived = typeof nombreArrives === "function" ? nombreArrives(color) : 0;
+
+          const scoreEl = dock.querySelector(".table-dock-score");
+          if (scoreEl) scoreEl.textContent = gameState.winner === color ? "Gagnant !" : arrived + "/4";
+
+          const badgeEl = dock.querySelector(".table-dock-badge");
+          if (badgeEl) {
+            if (gameState.winner === color) badgeEl.textContent = "VICTOIRE";
+            else if (isTurn && isRolling) badgeEl.textContent = "LANCE…";
+            else if (isTurn && isRolled) badgeEl.textContent = "PION";
+            else badgeEl.textContent = "À TOI";
+          }
+
+          const hintEl = dock.querySelector(".table-dock-hint");
+          if (hintEl) {
+            if (gameState.winner === color) hintEl.textContent = "Bravo !";
+            else if (isTurn && isRolled) hintEl.textContent = "Choisis un pion";
+            else if (isTurn && isRolling) hintEl.textContent = "Le dé roule…";
+            else hintEl.textContent = "Taper pour lancer";
+          }
+
+          dock.classList.toggle("is-active", isTurn);
+          dock.classList.toggle("is-inactive", !isTurn);
+          dock.classList.toggle("is-await-move", isTurn && isRolled);
+          dock.classList.toggle("is-winner", gameState.winner === color);
+          dock.setAttribute("aria-disabled", String(!canRoll));
+
+          const btn = dock.querySelector(".table-dock-die-btn");
+          if (btn) btn.disabled = !canRoll;
+
+          const cube = dock.querySelector(".table-dice-cube");
+          if (cube) {
+            const owner = lastRollOwnerColor || turnColor;
+            const shouldAnimate = isRolling && color === owner;
+            cube.classList.toggle("is-rolling", shouldAnimate);
+            if (!shouldAnimate && diceCubeEl && color === owner && diceCubeEl.dataset.value) {
+              const val = Number(diceCubeEl.dataset.value) || 1;
+              dockLastFace[color] = val;
+              setDockDieFace(cube, val);
+            }
+          }
+        });
+      }
+
+      /* Synchro automatique des dés personnels avec le vrai #diceCube */
+      if (diceCubeEl) {
+        new MutationObserver(() => {
+          if (!isPassAndPlayLocal()) return;
+          const turnColor = typeof currentPlayerColor === "function" ? currentPlayerColor() : null;
+          const owner = lastRollOwnerColor || turnColor;
+          if (!owner) return;
+          const val = Number(diceCubeEl.dataset.value) || 1;
+          const rolling = diceCubeEl.classList.contains("rolling");
+          const settled = diceCubeEl.classList.contains("settled");
+          dockLastFace[owner] = val;
+          document.querySelectorAll('.table-dock[data-color="' + owner + '"] .table-dice-cube').forEach(cube => {
+            setDockDieFace(cube, val);
+            cube.classList.toggle("is-rolling", rolling);
+            if (settled) {
+              cube.classList.remove("is-settled");
+              void cube.offsetWidth;
+              cube.classList.add("is-settled");
+            }
+          });
+        }).observe(diceCubeEl, { attributes: true, attributeFilter: ["data-value", "class"] });
+      }
+
+      /* Synchro des docks à chaque changement de joueur / score / écran */
+      if (playersCard) {
+        new MutationObserver(() => syncTableLayout()).observe(playersCard, {
+          attributes: true, childList: true, characterData: true, subtree: true, attributeFilter: ["class"]
+        });
+      }
+      if (gameScreenEl) {
+        new MutationObserver(() => syncTableLayout()).observe(gameScreenEl, {
+          attributes: true, attributeFilter: ["class"]
+        });
+      }
+      const diceMessageEl = document.getElementById("diceMessage");
+      if (diceMessageEl) {
+        new MutationObserver(() => syncTableDocksState()).observe(diceMessageEl, {
+          childList: true, characterData: true, subtree: true
+        });
+      }
+      if (diceButtonEl) {
+        new MutationObserver(() => syncTableDocksState()).observe(diceButtonEl, {
+          attributes: true, attributeFilter: ["disabled", "aria-busy"]
+        });
+      }
+      if (soundButtonEl) {
+        new MutationObserver(syncSoundIcons).observe(soundButtonEl, {
+          attributes: true, attributeFilter: ["aria-pressed"]
+        });
+      }
+
+      /* Boutons de la micro-pilule & des bords flottants */
+      [tableMenuBtn, edgeMenuBtn].forEach(btn => {
+        if (btn) btn.addEventListener("click", () => { if (backHomeButtonEl) backHomeButtonEl.click(); });
+      });
+      [tableSoundBtn, edgeSoundBtn].forEach(btn => {
+        if (btn) btn.addEventListener("click", () => { if (soundButtonEl) soundButtonEl.click(); syncSoundIcons(); });
+      });
+      if (tableResetBtn) {
+        tableResetBtn.addEventListener("click", () => {
+          if (restartButtonEl) {
+            restartButtonEl.click();
+            const isConfirming = restartButtonEl.classList.contains("confirming");
+            tableResetBtn.classList.toggle("is-confirming", isConfirming);
+            const span = tableResetBtn.querySelector("span");
+            if (span) span.textContent = isConfirming ? "Sûr ?" : "Reset";
+          }
+        });
+      }
+      if (restartButtonEl) {
+        new MutationObserver(() => {
+          if (!tableResetBtn) return;
+          const isConfirming = restartButtonEl.classList.contains("confirming");
+          tableResetBtn.classList.toggle("is-confirming", isConfirming);
+          const span = tableResetBtn.querySelector("span");
+          if (span) span.textContent = isConfirming ? "Sûr ?" : "Reset";
+        }).observe(restartButtonEl, { attributes: true, attributeFilter: ["class"] });
+      }
+      if (tableRotateBtn) {
+        tableRotateBtn.addEventListener("click", () => toggleTableRotate());
+      }
+      if (tableRotateToggle) {
+        tableRotateToggle.addEventListener("change", () => toggleTableRotate(tableRotateToggle.checked));
+      }
+
+      window.addEventListener("resize", () => { if (isPassAndPlayLocal()) syncTableLayout(); });
+      applyTableRotateUI();
+      syncSoundIcons();
+      updateLocalCountButtons();
+    })();
+  </script>
 </body>
 </html>

@@ -5,11 +5,14 @@
   "description": "Serveur de rooms pour LUDO (étape 1 du multijoueur en ligne).",
   "main": "server.js",
   "scripts": {
+    "dev": "node server.js",
+    "build": "node --check server.js && node --check roomManager.js",
     "start": "node server.js",
     "test": "node roomManager.test.js && node 6d2.audit.test.js && node game.input.test.js && node e2e.socket.test.js"
   },
   "dependencies": {
     "express": "^4.19.2",
+    "pg": "^8.23.1",
     "socket.io": "^4.7.5"
   },
   "devDependencies": {

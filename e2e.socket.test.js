@@ -1,8 +1,10 @@
 "use strict";
 
 const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
 const { io: createClient } = require("socket.io-client");
-const { httpServer, io } = require("./server.js");
+const { httpServer, io, rankedQueue, leaderboardStore } = require("./server.js");
 
 function emitAck(socket, event, payload) {
     return new Promise((resolve, reject) => {
@@ -336,8 +338,319 @@ async function runE2E() {
             }
         });
 
+        await check("CREATOR_VERIFY, CREATOR_CHECK_PROOF, anti-spoofing isCreator brut et reconnexion Fondateur", async () => {
+            const originalSecret = process.env.CREATOR_SECRET_CODE;
+            try {
+                // 1. Non configuré → CREATOR_NOT_CONFIGURED
+                delete process.env.CREATOR_SECRET_CODE;
+                const unconfClient = await connectClient(url);
+                sockets.push(unconfClient);
+                const unconfRes = await emitAck(unconfClient, "CREATOR_VERIFY", { code: "nimporte" });
+                assert.strictEqual(unconfRes.ok, false);
+                assert.strictEqual(unconfRes.error, "CREATOR_NOT_CONFIGURED");
+
+                // 2. Configuré côté env (jamais en dur dans le code app)
+                const testSecret = "test-secret-" + Date.now();
+                process.env.CREATOR_SECRET_CODE = testSecret;
+
+                // Mauvais code refusé
+                const wrongRes = await emitAck(unconfClient, "CREATOR_VERIFY", { code: "mauvais-code" });
+                assert.strictEqual(wrongRes.ok, false);
+                assert.strictEqual(wrongRes.error, "INVALID_CODE");
+
+                // Bon code accepté → retourne creatorProof signé HMAC
+                const okVerify = await emitAck(unconfClient, "CREATOR_VERIFY", { code: testSecret });
+                assert.strictEqual(okVerify.ok, true);
+                assert.strictEqual(typeof okVerify.creatorProof, "string");
+                assert.ok(okVerify.creatorProof.startsWith("v1."));
+
+                // CREATOR_CHECK_PROOF vérifie cryptographiquement le proof
+                const checkGood = await emitAck(unconfClient, "CREATOR_CHECK_PROOF", { creatorProof: okVerify.creatorProof });
+                assert.deepStrictEqual(checkGood, { ok: true, isCreator: true });
+                const checkBad = await emitAck(unconfClient, "CREATOR_CHECK_PROOF", { creatorProof: okVerify.creatorProof + "00" });
+                assert.deepStrictEqual(checkBad, { ok: true, isCreator: false });
+
+                // Rate limit (5 tentatives max / 60s : on est déjà à 3 sur cette IP)
+                await emitAck(unconfClient, "CREATOR_VERIFY", { code: "x" });
+                await emitAck(unconfClient, "CREATOR_VERIFY", { code: "y" });
+                const rateLimited = await emitAck(unconfClient, "CREATOR_VERIFY", { code: testSecret });
+                assert.strictEqual(rateLimited.ok, false);
+                assert.strictEqual(rateLimited.error, "RATE_LIMITED");
+
+                // 3. Client malveillant envoyant isCreator: true brut sans proof → ignoré & skin founder rétrogradé
+                const spoofer = await connectClient(url);
+                sockets.push(spoofer);
+                const spoofCreate = await emitAck(spoofer, "ROOM_CREATE", {
+                    clientId: "spoofer-1",
+                    name: "FauxFondateur",
+                    isCreator: true,
+                    skinId: "founder"
+                });
+                assert.strictEqual(spoofCreate.ok, true);
+                assert.strictEqual(spoofCreate.you.isCreator, false);
+                assert.strictEqual(spoofCreate.room.players[0].isCreator, false);
+                assert.strictEqual(spoofCreate.room.players[0].skinId, "classic");
+
+                // 4. Un vrai créateur avec creatorProof reçoit isCreator: true et garde le skin founder même après ROOM_RECONNECT
+                const founder = await connectClient(url);
+                sockets.push(founder);
+                const founderCreate = await emitAck(founder, "ROOM_CREATE", {
+                    clientId: "founder-1",
+                    name: "Createur",
+                    skinId: "founder",
+                    creatorProof: okVerify.creatorProof
+                });
+                assert.strictEqual(founderCreate.ok, true);
+                assert.strictEqual(founderCreate.you.isCreator, true);
+                assert.strictEqual(founderCreate.room.players[0].isCreator, true);
+                assert.strictEqual(founderCreate.room.players[0].skinId, "founder");
+
+                const fRoomId = founderCreate.room.roomId;
+                const fToken = founderCreate.you.playerToken;
+                const spoofJoin = await emitAck(spoofer, "ROOM_JOIN", {
+                    roomId: fRoomId,
+                    clientId: "spoofer-2",
+                    name: "Intrus",
+                    isCreator: true,
+                    skinId: "founder"
+                });
+                assert.strictEqual(spoofJoin.ok, true);
+                assert.strictEqual(spoofJoin.you.isCreator, false);
+                assert.strictEqual(spoofJoin.room.players.find(p => p.name === "Intrus").skinId, "classic");
+
+                founder.disconnect();
+                const founder2 = await connectClient(url);
+                sockets.push(founder2);
+                const reconn = await emitAck(founder2, "ROOM_RECONNECT", {
+                    roomId: fRoomId,
+                    clientId: "founder-1",
+                    playerToken: fToken,
+                    skinId: "founder",
+                    creatorProof: okVerify.creatorProof
+                });
+                assert.strictEqual(reconn.ok, true);
+                const meAfter = reconn.room.players.find(p => p.color === founderCreate.you.color);
+                assert.strictEqual(meAfter.isCreator, true);
+                assert.strictEqual(meAfter.skinId, "founder");
+            } finally {
+                if (originalSecret === undefined) delete process.env.CREATOR_SECRET_CODE;
+                else process.env.CREATOR_SECRET_CODE = originalSecret;
+            }
+        });
+
+        await check("Matchmaking Classé 1v1: anti auto-match, annulation, match réel, forfait +16/-16 et GET /api/leaderboard sans fuite", async () => {
+            const lbPath = leaderboardStore.filePath;
+            const hadLbFile = fs.existsSync(lbPath);
+            const originalLbBytes = hadLbFile ? fs.readFileSync(lbPath) : null;
+            const suffix = Date.now().toString(36);
+            const tokenSame = "e2e-same-token-" + suffix + "-abcdef012345";
+            const tokenR1 = "e2e-r1-token-" + suffix + "-abcdef01234567";
+            const tokenR2 = "e2e-r2-token-" + suffix + "-abcdef01234567";
+            const rk1 = await connectClient(url);
+            const rk2 = await connectClient(url);
+            const rkDup = await connectClient(url);
+            sockets.push(rk1, rk2, rkDup);
+
+            try {
+                // 1. Anti auto-match : même playerToken ne doit jamais matcher avec lui-même
+                let accidentalMatch = false;
+                const onAccidental = () => { accidentalMatch = true; };
+                rk1.on("RANKED_MATCH_FOUND", onAccidental);
+                rkDup.on("RANKED_MATCH_FOUND", onAccidental);
+
+                const jSame1 = await emitAck(rk1, "RANKED_QUEUE_JOIN", {
+                    clientId: "rk-same-1",
+                    playerToken: tokenSame,
+                    pseudo: "SoloUser",
+                    country: "BF"
+                });
+                assert.strictEqual(jSame1.ok, true);
+                assert.strictEqual(jSame1.inQueue, true);
+                assert.strictEqual(jSame1.queueSize, 1);
+
+                const jSame2 = await emitAck(rkDup, "RANKED_QUEUE_JOIN", {
+                    clientId: "rk-same-2",
+                    playerToken: tokenSame,
+                    pseudo: "SoloUser",
+                    country: "BF"
+                });
+                assert.strictEqual(jSame2.ok, true);
+                assert.strictEqual(jSame2.queueSize, 1);
+                await new Promise(r => setTimeout(r, 80));
+                assert.strictEqual(accidentalMatch, false);
+                rk1.off("RANKED_MATCH_FOUND", onAccidental);
+                rkDup.off("RANKED_MATCH_FOUND", onAccidental);
+
+                // 2. Annulation propre via RANKED_QUEUE_LEAVE
+                const left = await emitAck(rkDup, "RANKED_QUEUE_LEAVE", {});
+                assert.strictEqual(left.ok, true);
+                assert.strictEqual(left.inQueue, false);
+                assert.strictEqual(left.queueSize, 0);
+
+                // 3. Deux vrais joueurs distincts -> RANKED_MATCH_FOUND
+                const matchWait1 = waitForEvent(rk1, "RANKED_MATCH_FOUND");
+                const matchWait2 = waitForEvent(rk2, "RANKED_MATCH_FOUND");
+                const q1 = await emitAck(rk1, "RANKED_QUEUE_JOIN", {
+                    clientId: "rk-e2e-1",
+                    playerToken: tokenR1,
+                    pseudo: "E2EAlpha",
+                    country: "BF"
+                });
+                assert.strictEqual(q1.ok, true);
+                const q2 = await emitAck(rk2, "RANKED_QUEUE_JOIN", {
+                    clientId: "rk-e2e-2",
+                    playerToken: tokenR2,
+                    pseudo: "E2EBeta",
+                    country: "FR"
+                });
+                assert.strictEqual(q2.ok, true);
+
+                const [m1, m2] = await Promise.all([matchWait1, matchWait2]);
+                assert.strictEqual(m1.roomId, m2.roomId);
+                assert.strictEqual(m1.room.isRanked, true);
+                assert.deepStrictEqual([m1.you.color, m2.you.color].sort(), ["blue", "red"]);
+                assert.strictEqual("playerToken" in m1.opponent, false);
+                assert.strictEqual("playerId" in m1.opponent, false);
+                assert.strictEqual("socketId" in m1.opponent, false);
+                assert.strictEqual(m1.opponent.elo, 1000);
+                assert.strictEqual(m1.opponent.tier, "Argent");
+
+                // 4. Abandon volontaire -> RANKED_RESULT autoritaire (+16 / -16)
+                const resWait1 = waitForEvent(rk1, "RANKED_RESULT");
+                const resWait2 = waitForEvent(rk2, "RANKED_RESULT");
+                const leaveRes = await emitAck(rk2, "ROOM_LEAVE", {
+                    roomId: m2.roomId,
+                    clientId: m2.you.clientId
+                });
+                assert.strictEqual(leaveRes.ok, true);
+
+                const [res1, res2] = await Promise.all([resWait1, resWait2]);
+                assert.strictEqual(res1.outcome, "win");
+                assert.strictEqual(res1.delta, 16);
+                assert.strictEqual(res1.newElo, 1016);
+                assert.strictEqual(res2.outcome, "loss");
+                assert.strictEqual(res2.delta, -16);
+                assert.strictEqual(res2.newElo, 984);
+
+                // 5. GET /api/leaderboard trié par Elo décroissant sans fuite privée
+                const resp = await fetch(url + "/api/leaderboard?limit=50");
+                assert.strictEqual(resp.status, 200);
+                const data = await resp.json();
+                assert.strictEqual(data.ok, true);
+                assert.ok(Array.isArray(data.leaderboard));
+                assert.ok(data.leaderboard.length >= 2);
+                for (let i = 1; i < data.leaderboard.length; i++) {
+                    assert.ok(data.leaderboard[i - 1].elo >= data.leaderboard[i].elo);
+                }
+                const alphaRow = data.leaderboard.find(r => r.pseudo === "E2EAlpha");
+                const betaRow = data.leaderboard.find(r => r.pseudo === "E2EBeta");
+                assert.ok(alphaRow && betaRow);
+                assert.strictEqual(alphaRow.elo, 1016);
+                assert.strictEqual(betaRow.elo, 984);
+                data.leaderboard.forEach(row => {
+                    assert.strictEqual("playerToken" in row, false);
+                    assert.strictEqual("playerId" in row, false);
+                    assert.strictEqual("clientId" in row, false);
+                    assert.strictEqual("socketId" in row, false);
+                });
+            } finally {
+                rankedQueue.length = 0;
+                if (hadLbFile && originalLbBytes) {
+                    fs.writeFileSync(lbPath, originalLbBytes);
+                } else if (fs.existsSync(lbPath)) {
+                    fs.unlinkSync(lbPath);
+                }
+            }
+        });
+
+        await check("API /health et GET/PUT /api/profile sécurisés (fallback JSON local)", async () => {
+            const lbPath = leaderboardStore.filePath;
+            const hadLbFile = fs.existsSync(lbPath);
+            const originalLbBytes = hadLbFile ? fs.readFileSync(lbPath) : null;
+            const token = "e2e-profile-token-" + Date.now().toString(36) + "-abcdef0123";
+            const tinyPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+            try {
+                // /health renvoie le statut DB sans exposer d'URL
+                const healthRes = await fetch(url + "/health");
+                assert.strictEqual(healthRes.status, 200);
+                const healthJson = await healthRes.json();
+                assert.strictEqual(healthJson.ok, true);
+                assert.strictEqual(healthJson.db, "local-json");
+                assert.strictEqual("databaseUrl" in healthJson, false);
+
+                // GET /api/profile sans token -> 401
+                const unauth = await fetch(url + "/api/profile");
+                assert.strictEqual(unauth.status, 401);
+
+                // PUT /api/profile refuse elo injecté, isCreator brut et image invalide
+                const badElo = await fetch(url + "/api/profile", {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json", "x-player-token": token },
+                    body: JSON.stringify({ pseudo: "Hacker", elo: 9999 })
+                });
+                assert.strictEqual(badElo.status, 400);
+
+                const badCreator = await fetch(url + "/api/profile", {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json", "x-player-token": token },
+                    body: JSON.stringify({ pseudo: "Fake", isCreator: true })
+                });
+                assert.strictEqual(badCreator.status, 400);
+
+                const badImg = await fetch(url + "/api/profile", {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json", "x-player-token": token },
+                    body: JSON.stringify({ pseudo: "Alice", avatarUrl: "javascript:alert(1)" })
+                });
+                assert.strictEqual(badImg.status, 400);
+
+                // PUT /api/profile valide -> 200 puis GET /api/profile relit les données
+                const putOk = await fetch(url + "/api/profile", {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json", "x-player-token": token },
+                    body: JSON.stringify({
+                        pseudo: "Aminata",
+                        bio: "Toujours prête !",
+                        country: "BF",
+                        skinId: "frost",
+                        bannerId: "gold",
+                        avatarUrl: tinyPng,
+                        bannerUrl: ""
+                    })
+                });
+                assert.strictEqual(putOk.status, 200);
+                const saved = await putOk.json();
+                assert.strictEqual(saved.ok, true);
+                assert.strictEqual(saved.profile.pseudo, "Aminata");
+                assert.strictEqual(saved.profile.elo, 1000);
+                assert.strictEqual(saved.profile.isCreator, false);
+                assert.strictEqual("playerId" in saved.profile, false);
+                assert.strictEqual("player_id" in saved.profile, false);
+                assert.strictEqual("playerToken" in saved.profile, false);
+
+                const getOk = await fetch(url + "/api/profile", {
+                    headers: { "x-player-token": token }
+                });
+                assert.strictEqual(getOk.status, 200);
+                const loaded = await getOk.json();
+                assert.strictEqual(loaded.ok, true);
+                assert.strictEqual(loaded.profile.pseudo, "Aminata");
+                assert.strictEqual(loaded.profile.bio, "Toujours prête !");
+                assert.strictEqual(loaded.profile.bannerId, "gold");
+                assert.strictEqual(loaded.profile.skinId, "frost");
+                assert.strictEqual(loaded.profile.avatarUrl, tinyPng);
+            } finally {
+                if (hadLbFile && originalLbBytes) {
+                    fs.writeFileSync(lbPath, originalLbBytes);
+                } else if (fs.existsSync(lbPath)) {
+                    fs.unlinkSync(lbPath);
+                }
+            }
+        });
+
         console.log("\n✓ " + passed + " tests E2E réussis, 0 échec(s).");
     } finally {
+        rankedQueue.length = 0;
         sockets.forEach(s => {
             try { s.disconnect(); } catch (_) {}
         });

@@ -17,6 +17,7 @@
    ============================================================ */
 
 const http = require("http");
+const path = require("path");
 const crypto = require("crypto");
 const express = require("express");
 const { Server } = require("socket.io");
@@ -24,11 +25,100 @@ const { creerGestionnaireDeRooms } = require("./roomManager");
 const { sanitizeSkinSelection } = require("./shared/skins.js");
 const Game = require("./shared/game.js");
 const { PLAYER_ORDER } = require("./shared/constants.js");
+const db = require("./db");
+const {
+    createLeaderboardStore,
+    validateProfileInput,
+    sanitizePseudo: sanitizeRankedPseudo,
+    sanitizeCountry: sanitizeRankedCountry,
+    derivePlayerId
+} = require("./leaderboardStore");
 
-const PORT = process.env.PORT || 3001;
+const PORT = process.env.PORT || 3000;
+const leaderboardStore = createLeaderboardStore({
+    filePath: path.join(__dirname, "ranked-leaderboard.json"),
+    db
+});
+const rankedQueue = [];
+const rankedForfeitTimers = new Map();
+const RANKED_FORFEIT_TIMEOUT_MS = 45 * 1000;
+
+function extractPlayerToken(req) {
+    const rawHeader = req && req.headers ? req.headers["x-player-token"] : "";
+    const token = typeof rawHeader === "string" ? rawHeader.trim() : "";
+    return token.length >= 16 && token.length <= 200 ? token : "";
+}
 
 const app = express();
-app.get("/health", (req, res) => res.status(200).json({ ok: true, service: "ludo-server" }));
+app.get("/health", (_req, res) => res.status(200).json({
+    ok: true,
+    service: "ludo-server",
+    db: db.getDbStatus()
+}));
+
+app.get("/api/leaderboard", async (req, res) => {
+    try {
+        const rawLimit = Number(req.query && req.query.limit);
+        const limit = Number.isFinite(rawLimit) ? Math.min(100, Math.max(1, Math.floor(rawLimit))) : 50;
+        const leaderboard = await leaderboardStore.getPublicLeaderboardAsync(limit);
+        res.status(200).json({ ok: true, leaderboard });
+    } catch (err) {
+        console.error("LUDO — erreur GET /api/leaderboard :", err && err.message ? err.message : "inconnue");
+        res.status(500).json({ ok: false, error: "LEADERBOARD_UNAVAILABLE" });
+    }
+});
+
+app.use("/api/profile", express.json({ limit: "600kb" }));
+app.use("/api/profile", (err, _req, res, next) => {
+    if (err && (err.type === "entity.parse.failed" || err.type === "entity.too.large")) {
+        return res.status(400).json({ ok: false, error: err.type === "entity.too.large" ? "PAYLOAD_TOO_LARGE" : "INVALID_JSON" });
+    }
+    return next(err);
+});
+
+app.get("/api/profile", async (req, res) => {
+    const token = extractPlayerToken(req);
+    if (!token) {
+        return res.status(401).json({ ok: false, error: "PLAYER_TOKEN_REQUIRED" });
+    }
+    const playerId = derivePlayerId(token);
+    if (!playerId) {
+        return res.status(401).json({ ok: false, error: "INVALID_PLAYER_TOKEN" });
+    }
+    try {
+        const profile = await leaderboardStore.getPlayerProfileAsync(playerId);
+        return res.status(200).json({ ok: true, profile });
+    } catch (err) {
+        console.error("LUDO — erreur GET /api/profile :", err && err.message ? err.message : "inconnue");
+        return res.status(500).json({ ok: false, error: "PROFILE_UNAVAILABLE" });
+    }
+});
+
+app.put("/api/profile", async (req, res) => {
+    const token = extractPlayerToken(req);
+    if (!token) {
+        return res.status(401).json({ ok: false, error: "PLAYER_TOKEN_REQUIRED" });
+    }
+    const playerId = derivePlayerId(token);
+    if (!playerId) {
+        return res.status(401).json({ ok: false, error: "INVALID_PLAYER_TOKEN" });
+    }
+    const body = req.body || {};
+    const verifiedCreator = verifyCreatorProof(body.creatorProof);
+    const validation = validateProfileInput(body, { verifiedCreator, strictForbidden: true });
+    if (!validation.ok) {
+        return res.status(400).json(validation);
+    }
+    try {
+        const profile = await leaderboardStore.savePlayerProfileAsync(playerId, validation.profile);
+        return res.status(200).json({ ok: true, profile });
+    } catch (err) {
+        console.error("LUDO — erreur PUT /api/profile :", err && err.message ? err.message : "inconnue");
+        return res.status(500).json({ ok: false, error: "PROFILE_SAVE_FAILED" });
+    }
+});
+
+app.get("/online-test.html", (_req, res) => res.status(404).end());
 app.use(express.static(__dirname));
 const httpServer = http.createServer(app);
 
@@ -43,6 +133,102 @@ const gestionnaireRooms = creerGestionnaireDeRooms();
 const roomLocks = new Map();
 const chatMessageTimestamps = new WeakMap();
 const CHAT_COOLDOWN_MS = 800;
+const CREATOR_VERIFY_LIMIT = 5;
+const CREATOR_VERIFY_WINDOW_MS = 60 * 1000;
+const creatorVerifyAttempts = new Map();
+
+function getCreatorSecretCode() {
+    return typeof process.env.CREATOR_SECRET_CODE === "string"
+        ? process.env.CREATOR_SECRET_CODE
+        : "";
+}
+
+function getCreatorSigningKey() {
+    const secret = getCreatorSecretCode();
+    if (!secret) return null;
+    return crypto.createHash("sha256").update("monludo-creator-proof-v1:" + secret).digest();
+}
+
+function verifyCreatorCode(submittedCode) {
+    const configured = getCreatorSecretCode();
+    if (!configured) return { ok: false, error: "CREATOR_NOT_CONFIGURED" };
+    if (typeof submittedCode !== "string" || !submittedCode.trim()) {
+        return { ok: false, error: "INVALID_CODE" };
+    }
+    const expectedHash = crypto.createHash("sha256").update(configured, "utf8").digest();
+    const providedHash = crypto.createHash("sha256").update(submittedCode.trim(), "utf8").digest();
+    if (!crypto.timingSafeEqual(expectedHash, providedHash)) {
+        return { ok: false, error: "INVALID_CODE" };
+    }
+    return { ok: true };
+}
+
+function signCreatorProof() {
+    const key = getCreatorSigningKey();
+    if (!key) return null;
+    const payload = "v1." + Date.now();
+    const sig = crypto.createHmac("sha256", key).update(payload, "utf8").digest("hex");
+    return payload + "." + sig;
+}
+
+function verifyCreatorProof(proof) {
+    const key = getCreatorSigningKey();
+    if (!key || typeof proof !== "string") return false;
+    const parts = proof.split(".");
+    if (parts.length !== 3 || parts[0] !== "v1" || !/^\d+$/.test(parts[1]) || !/^[a-f0-9]{64}$/i.test(parts[2])) {
+        return false;
+    }
+    const payload = parts[0] + "." + parts[1];
+    const expectedHex = crypto.createHmac("sha256", key).update(payload, "utf8").digest("hex");
+    const a = Buffer.from(expectedHex, "utf8");
+    const b = Buffer.from(parts[2].toLowerCase(), "utf8");
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+}
+
+function checkCreatorRateLimit(rateKey, now = Date.now()) {
+    const key = String(rateKey || "unknown");
+    const list = (creatorVerifyAttempts.get(key) || []).filter(ts => now - ts < CREATOR_VERIFY_WINDOW_MS);
+    if (list.length >= CREATOR_VERIFY_LIMIT) {
+        creatorVerifyAttempts.set(key, list);
+        return false;
+    }
+    list.push(now);
+    creatorVerifyAttempts.set(key, list);
+    return true;
+}
+
+function handleCreatorVerify({
+    code,
+    rateKey = "default",
+    gestionnaireRooms: gm = null,
+    roomId = null,
+    clientId = null,
+    socket = null,
+    emitRoom = null,
+    now = Date.now()
+}) {
+    if (!checkCreatorRateLimit(rateKey, now)) {
+        return { ok: false, error: "RATE_LIMITED" };
+    }
+    const check = verifyCreatorCode(code);
+    if (!check.ok) return check;
+    const creatorProof = signCreatorProof();
+    if (!creatorProof) return { ok: false, error: "CREATOR_NOT_CONFIGURED" };
+
+    if (gm && roomId && clientId) {
+        const room = gm.getRoom(roomId);
+        const player = room ? getPlayerInRoom(room, clientId) : null;
+        if (room && player && verifySocketSession({ room, clientId, player, socket })) {
+            gm.setPlayerCreator(roomId, clientId, true);
+            if (typeof emitRoom === "function") {
+                emitRoom(roomId, "CREATOR_STATUS_UPDATED", sanitizeRoomForBroadcast(room));
+            }
+        }
+    }
+
+    return { ok: true, isCreator: true, creatorProof };
+}
 
 function defaultRandomInt(min, max) {
     return crypto.randomInt(min, max);
@@ -53,22 +239,33 @@ function getActivePlayerOrder(state) {
 }
 
 function sanitizeRoomForBroadcast(room) {
-    return {
+    const view = {
         roomId: room.roomId,
         status: room.status,
+        isRanked: Boolean(room.isRanked),
+        rankedMatchId: room.isRanked ? room.rankedMatchId : null,
         players: room.players.map(p => {
-            const skin = sanitizeSkinSelection(p.skinId, p.skinFlag);
-            return {
+            const verifiedCreator = Boolean(p.isCreator);
+            const skin = sanitizeSkinSelection(p.skinId, p.skinFlag, { isCreator: verifiedCreator });
+            const publicPlayer = {
                 color: p.color,
                 name: p.name,
                 connected: p.connected,
                 isHost: p.clientId === room.hostClientId,
+                isCreator: verifiedCreator,
                 skinId: skin.skinId,
                 skinFlag: skin.skinFlag
             };
+            if (room.isRanked) {
+                publicPlayer.country = p.country || "BF";
+                publicPlayer.elo = Number.isFinite(p.elo) ? p.elo : 1000;
+                publicPlayer.tier = p.tier || leaderboardStore.getTier(publicPlayer.elo);
+            }
+            return publicPlayer;
         }),
         createdAt: room.createdAt
     };
+    return view;
 }
 
 function versVueClient(room) {
@@ -81,7 +278,8 @@ function sanitizeSelfPlayer(player, { includeToken = false } = {}) {
         clientId: player.clientId,
         color: player.color,
         name: player.name,
-        connected: player.connected
+        connected: player.connected,
+        isCreator: Boolean(player.isCreator)
     };
     if (includeToken && player.playerToken) {
         view.playerToken = player.playerToken;
@@ -125,8 +323,235 @@ function expirerRoomsAttente() {
     return expiredRoomIds;
 }
 
+function clearRankedForfeitTimer(roomId, clientId) {
+    const key = roomId + ":" + clientId;
+    const timer = rankedForfeitTimers.get(key);
+    if (timer) {
+        clearTimeout(timer);
+        rankedForfeitTimers.delete(key);
+    }
+}
+
+function clearAllRankedForfeitTimersForRoom(roomId) {
+    const prefix = roomId + ":";
+    for (const [key, timer] of rankedForfeitTimers.entries()) {
+        if (key.startsWith(prefix)) {
+            clearTimeout(timer);
+            rankedForfeitTimers.delete(key);
+        }
+    }
+}
+
+function settleRankedRoom({ room, winnerColor, reason = "victory", store = leaderboardStore, emitToPlayer = null, emitRoom = null }) {
+    if (!room || !room.isRanked || room.rankedSettled) {
+        return { ok: false, skipped: true };
+    }
+    const winner = room.players.find(p => p.color === winnerColor);
+    const loser = room.players.find(p => p.color !== winnerColor);
+    if (!winner || !loser || !winner.rankedPlayerId || !loser.rankedPlayerId) {
+        return { ok: false, error: "INVALID_RANKED_PLAYERS" };
+    }
+
+    // Verrou atomique immédiat contre tout double calcul Elo
+    room.rankedSettled = true;
+    room.status = "finished";
+    if (room.gameState && !room.gameState.winner) {
+        room.gameState.winner = winnerColor;
+    }
+    clearAllRankedForfeitTimersForRoom(room.roomId);
+
+    function emitRankedOutcome(outcome) {
+        if (!outcome || outcome.skipped || outcome.ok === false) return null;
+        winner.elo = outcome.winner.newElo;
+        winner.tier = outcome.winner.tier;
+        loser.elo = outcome.loser.newElo;
+        loser.tier = outcome.loser.tier;
+
+        const winnerPayload = {
+            roomId: room.roomId,
+            rankedMatchId: room.rankedMatchId,
+            winnerColor: winner.color,
+            reason,
+            outcome: "win",
+            oldElo: outcome.winner.oldElo,
+            newElo: outcome.winner.newElo,
+            delta: outcome.winner.delta,
+            tier: outcome.winner.tier,
+            promoted: outcome.winner.promoted,
+            opponentElo: outcome.loser.newElo,
+            opponentTier: outcome.loser.tier
+        };
+        const loserPayload = {
+            roomId: room.roomId,
+            rankedMatchId: room.rankedMatchId,
+            winnerColor: winner.color,
+            reason,
+            outcome: "loss",
+            oldElo: outcome.loser.oldElo,
+            newElo: outcome.loser.newElo,
+            delta: outcome.loser.delta,
+            tier: outcome.loser.tier,
+            promoted: false,
+            opponentElo: outcome.winner.newElo,
+            opponentTier: outcome.winner.tier
+        };
+
+        const sendPlayer = typeof emitToPlayer === "function"
+            ? emitToPlayer
+            : (socketId, ev, data) => { if (socketId) io.to(socketId).emit(ev, data); };
+
+        if (winner.socketId) sendPlayer(winner.socketId, "RANKED_RESULT", winnerPayload);
+        if (loser.socketId) sendPlayer(loser.socketId, "RANKED_RESULT", loserPayload);
+
+        if (typeof emitRoom === "function" && reason !== "victory") {
+            emitRoom(room.roomId, "GAME_FINISHED_FORFEIT", {
+                roomId: room.roomId,
+                winnerColor: winner.color,
+                reason
+            });
+        }
+        return { ok: true, winner: winnerPayload, loser: loserPayload };
+    }
+
+    const matchParams = {
+        matchId: room.rankedMatchId,
+        winnerId: winner.rankedPlayerId,
+        loserId: loser.rankedPlayerId,
+        winnerMeta: {
+            pseudo: winner.name,
+            country: winner.country,
+            isCreator: Boolean(winner.isCreator)
+        },
+        loserMeta: {
+            pseudo: loser.name,
+            country: loser.country,
+            isCreator: Boolean(loser.isCreator)
+        }
+    };
+
+    if (typeof store.isPostgresEnabled === "function" && store.isPostgresEnabled() && typeof store.recordMatchResultAsync === "function") {
+        store.recordMatchResultAsync(matchParams)
+            .then((outcome) => emitRankedOutcome(outcome))
+            .catch((err) => {
+                console.error("LUDO — erreur règlement classé PostgreSQL :", err && err.message ? err.message : "inconnue");
+            });
+        return { ok: true, pending: true };
+    }
+
+    const outcome = store.recordMatchResult(matchParams);
+    return emitRankedOutcome(outcome) || { ok: false, skipped: true };
+}
+
+function getAllowedEloGap(waitedMs) {
+    if (waitedMs >= 20000) return Infinity;
+    return 120 + Math.floor(waitedMs / 4000) * 80;
+}
+
+function findBestRankedMatch(queue, now = Date.now()) {
+    if (!Array.isArray(queue) || queue.length < 2) return null;
+    let bestPair = null;
+    let bestDiff = Infinity;
+    for (let i = 0; i < queue.length; i++) {
+        for (let j = i + 1; j < queue.length; j++) {
+            const a = queue[i];
+            const b = queue[j];
+            if (!a || !b) continue;
+            if (a.playerId === b.playerId || a.socketId === b.socketId) continue;
+            const diff = Math.abs(a.elo - b.elo);
+            const maxWait = Math.max(now - a.joinedAt, now - b.joinedAt);
+            const allowed = getAllowedEloGap(maxWait);
+            if (diff <= allowed && diff < bestDiff) {
+                bestDiff = diff;
+                bestPair = [i, j];
+            }
+        }
+    }
+    return bestPair;
+}
+
+function removeFromRankedQueueBySocket(socketId) {
+    let removed = false;
+    for (let i = rankedQueue.length - 1; i >= 0; i--) {
+        if (rankedQueue[i].socketId === socketId) {
+            rankedQueue.splice(i, 1);
+            removed = true;
+        }
+    }
+    return removed;
+}
+
+function emitRankedQueueStatuses(now = Date.now()) {
+    rankedQueue.forEach(entry => {
+        if (entry.socket) {
+            entry.socket.emit("RANKED_QUEUE_STATUS", {
+                inQueue: true,
+                queueSize: rankedQueue.length,
+                waitingMs: Math.max(0, now - entry.joinedAt)
+            });
+        }
+    });
+}
+
+function tryProcessRankedQueue(now = Date.now()) {
+    let pair = findBestRankedMatch(rankedQueue, now);
+    while (pair) {
+        const [idxA, idxB] = pair;
+        const entryB = rankedQueue.splice(idxB, 1)[0];
+        const entryA = rankedQueue.splice(idxA, 1)[0];
+        if (!entryA || !entryB || !entryA.socket || !entryB.socket) continue;
+
+        const created = gestionnaireRooms.createRankedRoom(entryA, entryB);
+        const { room, state, playerRed, playerBlue } = created;
+
+        entryA.socket.join(room.roomId);
+        entryA.socket.data.roomId = room.roomId;
+        entryA.socket.data.clientId = playerRed.clientId;
+        entryB.socket.join(room.roomId);
+        entryB.socket.data.roomId = room.roomId;
+        entryB.socket.data.clientId = playerBlue.clientId;
+
+        const vue = sanitizeRoomForBroadcast(room);
+        entryA.socket.emit("RANKED_MATCH_FOUND", {
+            roomId: room.roomId,
+            rankedMatchId: room.rankedMatchId,
+            you: sanitizeSelfPlayer(playerRed, { includeToken: true }),
+            opponent: {
+                pseudo: playerBlue.name,
+                country: playerBlue.country,
+                elo: playerBlue.elo,
+                tier: playerBlue.tier,
+                isCreator: Boolean(playerBlue.isCreator)
+            },
+            room: vue,
+            state
+        });
+        entryB.socket.emit("RANKED_MATCH_FOUND", {
+            roomId: room.roomId,
+            rankedMatchId: room.rankedMatchId,
+            you: sanitizeSelfPlayer(playerBlue, { includeToken: true }),
+            opponent: {
+                pseudo: playerRed.name,
+                country: playerRed.country,
+                elo: playerRed.elo,
+                tier: playerRed.tier,
+                isCreator: Boolean(playerRed.isCreator)
+            },
+            room: vue,
+            state
+        });
+        io.to(room.roomId).emit("GAME_STARTED", versVueClientPartie(room));
+        pair = findBestRankedMatch(rankedQueue, now);
+    }
+    emitRankedQueueStatuses(now);
+}
+
 const roomExpiryInterval = setInterval(expirerRoomsAttente, 15 * 1000);
 if (typeof roomExpiryInterval.unref === "function") roomExpiryInterval.unref();
+const rankedQueueInterval = setInterval(() => {
+    if (rankedQueue.length >= 2) tryProcessRankedQueue(Date.now());
+    else if (rankedQueue.length === 1) emitRankedQueueStatuses(Date.now());
+}, 1500);
+if (typeof rankedQueueInterval.unref === "function") rankedQueueInterval.unref();
 
 function handleGameRollRequest({
     gestionnaireRooms,
@@ -263,6 +688,15 @@ function handleGameMoveRequest({
             emitRoom(room.roomId, "GAME_MOVE_RESULT", payload);
         }
 
+        if (room.isRanked && result.state && result.state.winner) {
+            settleRankedRoom({
+                room,
+                winnerColor: result.state.winner,
+                reason: "victory",
+                emitRoom
+            });
+        }
+
         return {
             ok: true,
             roomId: room.roomId,
@@ -304,6 +738,35 @@ function handlePlayerDisconnect({
                 },
                 room: vue
             });
+            if (resultat.room.gameState && resultat.room.gameState.winner) {
+                emitRoom(
+                    resultat.room.roomId,
+                    "GAME_REMATCH_UPDATE",
+                    gestionnaireRooms.getRematchSnapshot(resultat.room)
+                );
+            }
+            if (resultat.room.isRanked && !resultat.room.rankedSettled) {
+                const discClientId = resultat.player.clientId;
+                const discRoomId = resultat.room.roomId;
+                clearRankedForfeitTimer(discRoomId, discClientId);
+                const timer = setTimeout(() => {
+                    rankedForfeitTimers.delete(discRoomId + ":" + discClientId);
+                    const liveRoom = gestionnaireRooms.getRoom(discRoomId);
+                    if (!liveRoom || !liveRoom.isRanked || liveRoom.rankedSettled) return;
+                    const stillOut = liveRoom.players.find(p => p.clientId === discClientId);
+                    const remaining = liveRoom.players.find(p => p.clientId !== discClientId);
+                    if (stillOut && !stillOut.connected && remaining) {
+                        settleRankedRoom({
+                            room: liveRoom,
+                            winnerColor: remaining.color,
+                            reason: "forfeit_disconnect",
+                            emitRoom: (rId, ev, data) => io.to(rId).emit(ev, data)
+                        });
+                    }
+                }, RANKED_FORFEIT_TIMEOUT_MS);
+                if (typeof timer.unref === "function") timer.unref();
+                rankedForfeitTimers.set(discRoomId + ":" + discClientId, timer);
+            }
         } else {
             emitRoom(resultat.room.roomId, "PLAYER_LEFT", vue);
         }
@@ -370,13 +833,70 @@ function handleRoomLeaveRequest({
         return { ok: false, error: "UNAUTHORIZED" };
     }
 
+    if (room.isRanked && !room.rankedSettled) {
+        const remaining = room.players.find(p => p.clientId !== clientId);
+        if (remaining) {
+            settleRankedRoom({
+                room,
+                winnerColor: remaining.color,
+                reason: "forfeit_leave",
+                emitRoom
+            });
+        }
+    }
+
     const resultat = gestionnaireRooms.leaveRoom(roomId, clientId);
     if (!resultat.ok) return resultat;
 
     if (typeof emitRoom === "function") {
         emitRoom(roomId, "PLAYER_LEFT", sanitizeRoomForBroadcast(resultat.room));
+        if (resultat.room.players.length > 0 && resultat.room.gameState && resultat.room.gameState.winner) {
+            emitRoom(roomId, "GAME_REMATCH_UPDATE", gestionnaireRooms.getRematchSnapshot(resultat.room));
+        }
     }
     return { ok: true };
+}
+
+function handleGameRematchRequest({
+    gestionnaireRooms,
+    roomId,
+    clientId,
+    socket = null,
+    roomLocks = new Map(),
+    emitRoom = null
+}) {
+    if (!roomId || !clientId) return { ok: false, error: "MISSING_FIELDS" };
+    const room = gestionnaireRooms.getRoom(roomId);
+    if (!room) return { ok: false, error: "ROOM_NOT_FOUND" };
+
+    const player = getPlayerInRoom(room, clientId);
+    if (!player) return { ok: false, error: "PLAYER_NOT_IN_ROOM" };
+    if (!verifySocketSession({ room, clientId, player, socket })) {
+        return { ok: false, error: "UNAUTHORIZED" };
+    }
+    if (roomLocks.has(roomId)) return { ok: false, error: "REMATCH_IN_PROGRESS" };
+
+    roomLocks.set(roomId, true);
+    try {
+        const resultat = gestionnaireRooms.requestRematch(roomId, clientId);
+        if (!resultat.ok) return resultat;
+
+        if (typeof emitRoom === "function") {
+            emitRoom(room.roomId, "GAME_REMATCH_UPDATE", resultat.rematch);
+            if (resultat.reset) {
+                emitRoom(room.roomId, "GAME_STARTED", versVueClientPartie(resultat.room));
+            }
+        }
+
+        return {
+            ok: true,
+            reset: resultat.reset,
+            rematch: resultat.rematch,
+            state: resultat.reset ? resultat.state : undefined
+        };
+    } finally {
+        roomLocks.delete(roomId);
+    }
 }
 
 function handleRoomReconnect({
@@ -386,6 +906,7 @@ function handleRoomReconnect({
     socketId,
     playerToken,
     skinSelection,
+    creatorProof = null,
     emitSocket = null,
     emitRoom = null
 }) {
@@ -393,13 +914,17 @@ function handleRoomReconnect({
         return { ok: false, error: "MISSING_FIELDS" };
     }
 
+    const verifiedCreator = verifyCreatorProof(creatorProof);
     const skin = skinSelection
-        ? sanitizeSkinSelection(skinSelection.skinId, skinSelection.skinFlag)
+        ? sanitizeSkinSelection(skinSelection.skinId, skinSelection.skinFlag, { isCreator: verifiedCreator })
         : null;
-    const resultat = gestionnaireRooms.reconnectPlayer(roomId, clientId, socketId, playerToken, skin);
+    const resultat = gestionnaireRooms.reconnectPlayer(roomId, clientId, socketId, playerToken, skin, verifiedCreator);
     if (!resultat.ok) return { ok: false, error: resultat.error };
 
     const { room, player } = resultat;
+    if (room.isRanked) {
+        clearRankedForfeitTimer(room.roomId, clientId);
+    }
     const vue = sanitizeRoomForBroadcast(room);
     const resyncPayload = {
         roomId: room.roomId,
@@ -442,14 +967,126 @@ function versVueClientPartie(room) {
 
 io.on("connection", (socket) => {
 
+    socket.on("CREATOR_VERIFY", (payload, callback) => {
+        const rateKey = (socket.handshake && socket.handshake.address) || socket.id;
+        const { roomId, clientId } = socket.data || {};
+        const resultat = handleCreatorVerify({
+            code: payload && payload.code,
+            rateKey,
+            gestionnaireRooms,
+            roomId,
+            clientId,
+            socket,
+            emitRoom: (targetRoomId, eventName, eventPayload) => io.to(targetRoomId).emit(eventName, eventPayload)
+        });
+        if (callback) callback(resultat);
+    });
+
+    socket.on("CREATOR_CHECK_PROOF", (payload, callback) => {
+        const isCreator = verifyCreatorProof(payload && payload.creatorProof);
+        if (callback) callback({ ok: true, isCreator });
+    });
+
+    socket.on("RANKED_PROFILE_GET", async (payload, callback) => {
+        const rawToken = payload && typeof payload.playerToken === "string" ? payload.playerToken.trim() : "";
+        const verifiedCreator = verifyCreatorProof(payload && payload.creatorProof);
+        try {
+            const summary = await leaderboardStore.getPlayerPublicSummaryAsync(rawToken, {
+                pseudo: payload && payload.pseudo,
+                country: payload && payload.country,
+                isCreator: verifiedCreator
+            });
+            if (callback) callback({ ok: true, profile: summary });
+        } catch (err) {
+            console.error("LUDO — erreur RANKED_PROFILE_GET :", err && err.message ? err.message : "inconnue");
+            if (callback) callback({ ok: false, error: "PROFILE_UNAVAILABLE" });
+        }
+    });
+
+    socket.on("RANKED_QUEUE_JOIN", async (payload, callback) => {
+        const now = Date.now();
+        const rawToken = (payload && typeof payload.playerToken === "string" && payload.playerToken.trim().length >= 16)
+            ? payload.playerToken.trim()
+            : crypto.randomBytes(24).toString("hex");
+        const playerId = derivePlayerId(rawToken);
+        const verifiedCreator = verifyCreatorProof(payload && payload.creatorProof);
+        const pseudo = sanitizeRankedPseudo(payload && payload.pseudo);
+        const country = sanitizeRankedCountry(payload && payload.country);
+        const skin = sanitizeSkinSelection(payload && payload.skinId, payload && payload.skinFlag, { isCreator: verifiedCreator });
+        let summary;
+        try {
+            summary = await leaderboardStore.getPlayerPublicSummaryAsync(rawToken, {
+                pseudo,
+                country,
+                isCreator: verifiedCreator
+            });
+        } catch (_) {
+            summary = leaderboardStore.getPlayerPublicSummary(rawToken, {
+                pseudo,
+                country,
+                isCreator: verifiedCreator
+            });
+        }
+        const clientId = (payload && typeof payload.clientId === "string" && payload.clientId.trim())
+            ? payload.clientId.trim()
+            : ("rk-" + crypto.randomBytes(6).toString("hex"));
+
+        // Empêche les doublons et tout auto-match (même socket ou même playerId)
+        for (let i = rankedQueue.length - 1; i >= 0; i--) {
+            if (rankedQueue[i].socketId === socket.id || rankedQueue[i].playerId === playerId) {
+                rankedQueue.splice(i, 1);
+            }
+        }
+
+        rankedQueue.push({
+            socketId: socket.id,
+            socket,
+            clientId,
+            playerId,
+            pseudo,
+            country,
+            skinId: skin.skinId,
+            skinFlag: skin.skinFlag,
+            isCreator: verifiedCreator,
+            elo: summary.elo,
+            tier: summary.tier,
+            joinedAt: now
+        });
+
+        const status = {
+            inQueue: true,
+            queueSize: rankedQueue.length,
+            waitingMs: 0
+        };
+        socket.emit("RANKED_QUEUE_STATUS", status);
+        if (callback) {
+            callback({
+                ok: true,
+                ...status,
+                playerToken: rawToken,
+                profile: summary
+            });
+        }
+        tryProcessRankedQueue(now);
+    });
+
+    socket.on("RANKED_QUEUE_LEAVE", (_payload, callback) => {
+        const removed = removeFromRankedQueueBySocket(socket.id);
+        socket.emit("RANKED_QUEUE_STATUS", { inQueue: false, queueSize: rankedQueue.length, waitingMs: 0 });
+        if (removed) emitRankedQueueStatuses(Date.now());
+        if (callback) callback({ ok: true, inQueue: false, queueSize: rankedQueue.length });
+    });
+
     socket.on("ROOM_CREATE", (payload, callback) => {
         expirerRoomsAttente();
         const clientId = payload && payload.clientId;
         const name = payload && payload.name;
         if (!clientId) return callback({ ok: false, error: "CLIENT_ID_REQUIRED" });
 
-        const skin = sanitizeSkinSelection(payload && payload.skinId, payload && payload.skinFlag);
-        const resultat = gestionnaireRooms.createRoom(clientId, name, skin);
+        // Ignore tout isCreator brut envoyé par le client : seul creatorProof signé fait foi
+        const verifiedCreator = verifyCreatorProof(payload && payload.creatorProof);
+        const skin = sanitizeSkinSelection(payload && payload.skinId, payload && payload.skinFlag, { isCreator: verifiedCreator });
+        const resultat = gestionnaireRooms.createRoom(clientId, name, skin, verifiedCreator);
         gestionnaireRooms.attacherSocket(resultat.room.roomId, clientId, socket.id);
 
         socket.join(resultat.room.roomId);
@@ -471,8 +1108,9 @@ io.on("connection", (socket) => {
         const { roomId, clientId, name, playerToken } = payload || {};
         if (!roomId || !clientId) return callback({ ok: false, error: "MISSING_FIELDS" });
 
-        const skin = sanitizeSkinSelection(payload && payload.skinId, payload && payload.skinFlag);
-        const resultat = gestionnaireRooms.joinRoom(roomId, clientId, name, playerToken, skin);
+        const verifiedCreator = verifyCreatorProof(payload && payload.creatorProof);
+        const skin = sanitizeSkinSelection(payload && payload.skinId, payload && payload.skinFlag, { isCreator: verifiedCreator });
+        const resultat = gestionnaireRooms.joinRoom(roomId, clientId, name, playerToken, skin, verifiedCreator);
         if (!resultat.ok) return callback(resultat);
 
         gestionnaireRooms.attacherSocket(roomId, clientId, socket.id);
@@ -507,13 +1145,15 @@ io.on("connection", (socket) => {
             return;
         }
 
+        const verifiedCreator = verifyCreatorProof(payload && payload.creatorProof);
         const resultat = handleRoomReconnect({
             gestionnaireRooms,
             roomId,
             clientId,
             socketId: socket.id,
             playerToken,
-            skinSelection: sanitizeSkinSelection(payload && payload.skinId, payload && payload.skinFlag),
+            skinSelection: sanitizeSkinSelection(payload && payload.skinId, payload && payload.skinFlag, { isCreator: verifiedCreator }),
+            creatorProof: payload && payload.creatorProof,
             emitSocket: (eventName, eventPayload) => socket.emit(eventName, eventPayload),
             emitRoom: (targetRoomId, eventName, eventPayload) => socket.to(targetRoomId).emit(eventName, eventPayload)
         });
@@ -610,6 +1250,7 @@ io.on("connection", (socket) => {
             roomId: room.roomId,
             senderName: String(player.name || "Joueur").slice(0, 20),
             senderColor: player.color,
+            senderIsCreator: Boolean(player.isCreator),
             text: text,
             timestamp: new Date(now).toISOString()
         };
@@ -666,7 +1307,33 @@ io.on("connection", (socket) => {
         } : { ok: false, error: resultat.error });
     });
 
+    socket.on("GAME_REMATCH_REQUEST", (payload, callback) => {
+        const { roomId, clientId } = payload || {};
+        if (!roomId || !clientId) {
+            if (callback) callback({ ok: false, error: "MISSING_FIELDS" });
+            return;
+        }
+
+        const resultat = handleGameRematchRequest({
+            gestionnaireRooms,
+            roomId,
+            clientId,
+            socket,
+            roomLocks,
+            emitRoom: (targetRoomId, eventName, eventPayload) => io.to(targetRoomId).emit(eventName, eventPayload)
+        });
+
+        if (callback) callback(resultat.ok ? {
+            ok: true,
+            reset: resultat.reset,
+            rematch: resultat.rematch
+        } : { ok: false, error: resultat.error });
+    });
+
     socket.on("disconnect", () => {
+        if (removeFromRankedQueueBySocket(socket.id)) {
+            emitRankedQueueStatuses(Date.now());
+        }
         const { roomId, clientId } = socket.data || {};
         if (!roomId || !clientId) return;
 
@@ -681,7 +1348,9 @@ io.on("connection", (socket) => {
 });
 
 if (require.main === module) {
-    httpServer.listen(PORT, () => {
+    // Initialise PostgreSQL sans jamais bloquer le démarrage HTTP
+    db.initDatabase().catch(() => {});
+    httpServer.listen(PORT, "0.0.0.0", () => {
         console.log("LUDO — serveur de rooms démarré sur le port " + PORT);
     });
 }
@@ -689,9 +1358,19 @@ if (require.main === module) {
 module.exports = {
     httpServer,
     io,
+    db,
     defaultRandomInt,
     sanitizeRoomForBroadcast,
     handleGameStartRequest,
+    handleGameRematchRequest,
+    handleCreatorVerify,
+    verifyCreatorCode,
+    signCreatorProof,
+    verifyCreatorProof,
+    leaderboardStore,
+    rankedQueue,
+    findBestRankedMatch,
+    settleRankedRoom,
     handleRoomLeaveRequest,
     handleGameRollRequest,
     handleGameMoveRequest,

@@ -1,27 +1,58 @@
 "use strict";
 
 const assert = require("assert");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
 const { createInitialState, setTokenPosition } = require("./shared/state.js");
 const {
     creerGestionnaireDeRooms,
     COLOR_ORDER,
     ROOM_WAITING_TTL_MS
 } = require("./roomManager");
+const {
+    createLeaderboardStore,
+    validateProfileInput,
+    MAX_AVATAR_BYTES,
+    MAX_BANNER_BYTES,
+    DEFAULT_ELO,
+    ELO_K,
+    getTier,
+    calculateEloDelta,
+    derivePlayerId
+} = require("./leaderboardStore.js");
+const dbModule = require("./db.js");
 const { sanitizeSkinSelection } = require("./shared/skins.js");
 const {
     sanitizeRoomForBroadcast,
     versVueClientPartie,
     handleGameStartRequest,
+    handleGameRematchRequest,
     handleRoomLeaveRequest,
     handleGameRollRequest,
     handleGameMoveRequest,
     handlePlayerDisconnect,
-    handleRoomReconnect
+    handleRoomReconnect,
+    settleRankedRoom,
+    findBestRankedMatch
 } = require("./server.js");
+
+const pendingAsyncTests = [];
 
 function testCase(nom, fn) {
     try {
-        fn();
+        const res = fn();
+        if (res && typeof res.then === "function") {
+            const p = res.then(
+                () => console.log("  ✓ " + nom),
+                (e) => {
+                    console.log("  ✗ " + nom + " -> " + e.message);
+                    process.exitCode = 1;
+                }
+            );
+            pendingAsyncTests.push(p);
+            return;
+        }
         console.log("  ✓ " + nom);
     } catch (e) {
         console.log("  ✗ " + nom + " -> " + e.message);
@@ -1353,4 +1384,390 @@ testCase("7.6 assainissement: aucune diffusion publique ne fuit clientId, socket
     });
 });
 
-console.log(process.exitCode ? "\n✗ DES TESTS ONT ÉCHOUÉ" : "\n✓ TOUS LES TESTS PASSENT");
+testCase("GAME_REMATCH_REQUEST refuse tant que la partie n'est pas terminée et refuse l'usurpation", () => {
+    const { gm, room } = setupStartedRoom();
+    gm.attacherSocket(room.roomId, "host", "sock-host");
+    gm.attacherSocket(room.roomId, "p2", "sock-p2");
+
+    const notFinished = handleGameRematchRequest({
+        gestionnaireRooms: gm,
+        roomId: room.roomId,
+        clientId: "host",
+        socket: { id: "sock-host", data: { roomId: room.roomId, clientId: "host" } }
+    });
+    assert.strictEqual(notFinished.ok, false);
+    assert.strictEqual(notFinished.error, "GAME_NOT_FINISHED");
+
+    room.gameState.winner = "red";
+    const spoofed = handleGameRematchRequest({
+        gestionnaireRooms: gm,
+        roomId: room.roomId,
+        clientId: "host",
+        socket: { id: "sock-p2", data: { roomId: room.roomId, clientId: "p2" } }
+    });
+    assert.strictEqual(spoofed.ok, false);
+    assert.strictEqual(spoofed.error, "UNAUTHORIZED");
+});
+
+testCase("GAME_REMATCH_REQUEST diffuse GAME_REMATCH_UPDATE puis réinitialise quand tous sont prêts", () => {
+    const { gm, room } = setupStartedRoom();
+    room.gameState.winner = "red";
+    const events = [];
+    const emitRoom = (_id, name, payload) => events.push({ name, payload });
+
+    const r1 = handleGameRematchRequest({
+        gestionnaireRooms: gm,
+        roomId: room.roomId,
+        clientId: "host",
+        emitRoom
+    });
+    assert.strictEqual(r1.ok, true);
+    assert.strictEqual(r1.reset, false);
+    assert.deepStrictEqual(r1.rematch, {
+        roomId: room.roomId,
+        readyCount: 1,
+        totalCount: 2,
+        readyColors: ["red"]
+    });
+    assert.strictEqual("clientId" in events[0].payload, false);
+
+    const r2 = handleGameRematchRequest({
+        gestionnaireRooms: gm,
+        roomId: room.roomId,
+        clientId: "p2",
+        emitRoom
+    });
+    assert.strictEqual(r2.ok, true);
+    assert.strictEqual(r2.reset, true);
+    assert.strictEqual(room.gameState.winner, null);
+    assert.strictEqual(room.rematchReady.length, 0);
+    assert.ok(events.some(e => e.name === "GAME_STARTED"));
+    assert.deepStrictEqual(events[events.length - 2].payload.readyCount, 0);
+});
+
+testCase("GAME_REMATCH_REQUEST retire un joueur qui quitte et met à jour le compteur", () => {
+    const gm = creerGestionnaireDeRooms();
+    const { room } = gm.createRoom("host", "Alice");
+    gm.joinRoom(room.roomId, "p2", "Bob");
+    gm.joinRoom(room.roomId, "p3", "Carla");
+    const started = gm.startGame(room.roomId, "host");
+    assert.strictEqual(started.ok, true);
+    room.gameState.winner = "blue";
+    const events = [];
+    const emitRoom = (_id, name, payload) => events.push({ name, payload });
+
+    handleGameRematchRequest({ gestionnaireRooms: gm, roomId: room.roomId, clientId: "host", emitRoom });
+    handleGameRematchRequest({ gestionnaireRooms: gm, roomId: room.roomId, clientId: "p3", emitRoom });
+    assert.strictEqual(gm.getRematchSnapshot(room).readyCount, 2);
+    assert.strictEqual(gm.getRematchSnapshot(room).totalCount, 3);
+
+    handleRoomLeaveRequest({ gestionnaireRooms: gm, roomId: room.roomId, clientId: "p3", emitRoom });
+    const afterLeave = gm.getRematchSnapshot(room);
+    assert.strictEqual(afterLeave.readyCount, 1);
+    assert.strictEqual(afterLeave.totalCount, 2);
+    assert.deepStrictEqual(afterLeave.readyColors, ["red"]);
+    const lastUpdate = events.filter(e => e.name === "GAME_REMATCH_UPDATE").pop();
+    assert.deepStrictEqual(lastUpdate.payload, afterLeave);
+});
+
+testCase("leaderboardStore calcule l'Elo standard (K=32), les paliers et la promotion", () => {
+    assert.strictEqual(DEFAULT_ELO, 1000);
+    assert.strictEqual(ELO_K, 32);
+    assert.strictEqual(calculateEloDelta(1000, 1000, 1), 16);
+    assert.strictEqual(calculateEloDelta(1000, 1000, 0), -16);
+
+    const underdogGain = calculateEloDelta(950, 1200, 1);
+    assert.ok(underdogGain > 16, "Un joueur moins bien classé doit gagner plus de 16 points");
+    assert.strictEqual(calculateEloDelta(1200, 950, 1) < 16, true);
+
+    assert.strictEqual(getTier(949), "Bronze");
+    assert.strictEqual(getTier(950), "Argent");
+    assert.strictEqual(getTier(1049), "Argent");
+    assert.strictEqual(getTier(1050), "Or");
+    assert.strictEqual(getTier(1149), "Or");
+    assert.strictEqual(getTier(1150), "Platine");
+    assert.strictEqual(getTier(1249), "Platine");
+    assert.strictEqual(getTier(1250), "Diamant");
+    assert.strictEqual(getTier(1399), "Diamant");
+    assert.strictEqual(getTier(1400), "Maître");
+
+    const store = createLeaderboardStore({ persist: false });
+    const idA = derivePlayerId("token-alpha-0000000001");
+    const idB = derivePlayerId("token-beta-00000000002");
+    assert.strictEqual(idA.startsWith("p_"), true);
+    assert.notStrictEqual(idA, "token-alpha-0000000001");
+
+    const first = store.recordMatchResult({
+        winnerId: idA,
+        loserId: idB,
+        winnerMeta: { pseudo: "Alice", country: "BF", isCreator: true },
+        loserMeta: { pseudo: "Bob", country: "FR", isCreator: false }
+    });
+    assert.strictEqual(first.winner.oldElo, 1000);
+    assert.strictEqual(first.winner.newElo, 1016);
+    assert.strictEqual(first.winner.delta, 16);
+    assert.strictEqual(first.loser.oldElo, 1000);
+    assert.strictEqual(first.loser.newElo, 984);
+    assert.strictEqual(first.loser.delta, -16);
+
+    // Promotion Argent -> Or
+    const recA = store.getPlayer(idA);
+    recA.elo = 1042;
+    const promo = store.recordMatchResult({ winnerId: idA, loserId: idB });
+    assert.strictEqual(promo.winner.tier, "Or");
+    assert.strictEqual(promo.winner.promoted, true);
+
+    const publicBoard = store.getPublicLeaderboard(50);
+    assert.strictEqual(publicBoard.length, 2);
+    assert.ok(publicBoard[0].elo >= publicBoard[1].elo);
+    publicBoard.forEach(entry => {
+        assert.strictEqual("playerId" in entry, false);
+        assert.strictEqual("playerToken" in entry, false);
+    });
+});
+
+testCase("leaderboardStore persiste de façon atomique sur disque", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "monludo-lb-"));
+    const tmpFile = path.join(tmpDir, "ranked-test.json");
+    try {
+        const storeA = createLeaderboardStore({ filePath: tmpFile, persist: true });
+        const idW = derivePlayerId("persist-win-00000001");
+        const idL = derivePlayerId("persist-lose-0000002");
+        storeA.recordMatchResult({
+            winnerId: idW,
+            loserId: idL,
+            winnerMeta: { pseudo: "Kader", country: "CI" },
+            loserMeta: { pseudo: "Sami", country: "SN" }
+        });
+        assert.strictEqual(fs.existsSync(tmpFile), true);
+
+        const storeB = createLeaderboardStore({ filePath: tmpFile, persist: true });
+        const list = storeB.getPublicLeaderboard(10);
+        assert.strictEqual(list.length, 2);
+        assert.strictEqual(list[0].pseudo, "Kader");
+        assert.strictEqual(list[0].elo, 1016);
+        assert.strictEqual(list[1].pseudo, "Sami");
+        assert.strictEqual(list[1].elo, 984);
+    } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+});
+
+testCase("createRankedRoom, anti-matchmaking soi-même, interdiction revanche et anti-double règlement Elo", () => {
+    const gm = creerGestionnaireDeRooms();
+    const idA = derivePlayerId("rk-unit-token-a-0001");
+    const idB = derivePlayerId("rk-unit-token-b-0002");
+    const now = Date.now();
+    const entryA = { socketId: "sA", clientId: "cA", playerId: idA, pseudo: "Rival1", country: "BF", elo: 1000, tier: "Argent", skinId: "classic", joinedAt: now };
+    const entryB = { socketId: "sB", clientId: "cB", playerId: idB, pseudo: "Rival2", country: "FR", elo: 1000, tier: "Argent", skinId: "frost", joinedAt: now };
+
+    // Aucun auto-match même playerId ou même socketId
+    assert.strictEqual(findBestRankedMatch([entryA, { ...entryB, playerId: idA }], now), null);
+    assert.strictEqual(findBestRankedMatch([entryA, { ...entryB, socketId: "sA" }], now), null);
+    assert.deepStrictEqual(findBestRankedMatch([entryA, entryB], now), [0, 1]);
+
+    const { room } = gm.createRankedRoom(entryA, entryB);
+    assert.strictEqual(room.isRanked, true);
+    assert.strictEqual(room.status, "playing");
+    assert.strictEqual(typeof room.rankedMatchId, "string");
+    assert.deepStrictEqual(room.players.map(p => p.color), ["red", "blue"]);
+    assert.deepStrictEqual(gm.listWaitingRooms(), []);
+
+    // Pas de revanche classique en classé
+    room.gameState.winner = "red";
+    const rematch = gm.requestRematch(room.roomId, "cA");
+    assert.strictEqual(rematch.ok, false);
+    assert.strictEqual(rematch.error, "RANKED_NO_REMATCH");
+
+    // Double settlement impossible
+    const store = createLeaderboardStore({ persist: false });
+    const emitted = [];
+    const first = settleRankedRoom({
+        room,
+        winnerColor: "red",
+        reason: "victory",
+        store,
+        emitToPlayer: (sid, ev, payload) => emitted.push({ sid, ev, payload })
+    });
+    assert.strictEqual(first.ok, true);
+    assert.strictEqual(first.winner.delta, 16);
+    assert.strictEqual(first.loser.delta, -16);
+    assert.strictEqual(emitted.length, 2);
+
+    const second = settleRankedRoom({
+        room,
+        winnerColor: "red",
+        reason: "victory",
+        store,
+        emitToPlayer: (sid, ev, payload) => emitted.push({ sid, ev, payload })
+    });
+    assert.strictEqual(second.ok, false);
+    assert.strictEqual(second.skipped, true);
+    assert.strictEqual(emitted.length, 2);
+    assert.strictEqual(store.getPlayer(idA).elo, 1016);
+    assert.strictEqual(store.getPlayer(idB).elo, 984);
+});
+
+testCase("validateProfileInput refuse elo injecté, isCreator sans preuve et images invalides/surdimensionnées", () => {
+    const validPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+    // Champs de score interdits
+    ["elo", "wins", "losses", "matches", "streak"].forEach(field => {
+        const res = validateProfileInput({ pseudo: "Alice", [field]: 9999 }, { verifiedCreator: false });
+        assert.strictEqual(res.ok, false, "Le champ " + field + " doit être refusé");
+        assert.strictEqual(res.error, "FORBIDDEN_FIELD");
+    });
+
+    // isCreator: true sans preuve serveur vérifiée
+    const noProof = validateProfileInput({ pseudo: "Fake", isCreator: true }, { verifiedCreator: false });
+    assert.strictEqual(noProof.ok, false);
+    assert.strictEqual(noProof.error, "CREATOR_PROOF_REQUIRED");
+
+    // Schémas d'images refusés (javascript:, https:, svg, text/html)
+    [
+        "javascript:alert(1)",
+        "https://example.com/a.png",
+        "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+        "data:text/html;base64,PGh0bWw+"
+    ].forEach(badUrl => {
+        const res = validateProfileInput({ pseudo: "Alice", avatarUrl: badUrl }, { verifiedCreator: false });
+        assert.strictEqual(res.ok, false, "URL refusée attendue pour " + badUrl);
+    });
+
+    // Tailles excessives
+    const hugeAvatar = "data:image/jpeg;base64," + "A".repeat(MAX_AVATAR_BYTES + 16);
+    const hugeBanner = "data:image/webp;base64," + "B".repeat(MAX_BANNER_BYTES + 16);
+    assert.strictEqual(validateProfileInput({ pseudo: "Alice", avatarUrl: hugeAvatar }).error, "AVATAR_URL_TOO_LARGE");
+    assert.strictEqual(validateProfileInput({ pseudo: "Alice", bannerUrl: hugeBanner }).error, "BANNER_URL_TOO_LARGE");
+
+    // Profil valide + verrouillage cosmétiques Fondateur si non vérifié
+    const okUnverified = validateProfileInput({
+        pseudo: "  SuperJoueurTresLongQuiDepasseVingtCaracteres ",
+        bio: "Bio <script> ok " + "x".repeat(60),
+        country: "bf",
+        skinId: "founder",
+        bannerId: "founder",
+        avatarUrl: validPng,
+        bannerUrl: ""
+    }, { verifiedCreator: false });
+    assert.strictEqual(okUnverified.ok, true);
+    assert.ok(okUnverified.profile.pseudo.length <= 20);
+    assert.ok(okUnverified.profile.bio.length <= 60);
+    assert.strictEqual(okUnverified.profile.country, "BF");
+    assert.strictEqual(okUnverified.profile.skinId, "classic");
+    assert.strictEqual(okUnverified.profile.bannerId, "ivory");
+    assert.strictEqual(okUnverified.profile.isCreator, false);
+
+    // Profil valide avec preuve vérifiée
+    const okCreator = validateProfileInput({
+        pseudo: "Createur",
+        skinId: "founder",
+        bannerId: "founder",
+        isCreator: true
+    }, { verifiedCreator: true });
+    assert.strictEqual(okCreator.ok, true);
+    assert.strictEqual(okCreator.profile.skinId, "founder");
+    assert.strictEqual(okCreator.profile.bannerId, "founder");
+    assert.strictEqual(okCreator.profile.isCreator, true);
+});
+
+testCase("db.js configure SSL pour Neon/Supabase et désactive SSL pour localhost + schéma SQL complet", () => {
+    assert.strictEqual(dbModule.buildPoolConfig(""), null);
+    assert.strictEqual(dbModule.buildPoolConfig(undefined), null);
+
+    const remoteCfg = dbModule.buildPoolConfig("postgresql://user:pass@ep-cool.neon.tech/neondb");
+    assert.deepStrictEqual(remoteCfg.ssl, { rejectUnauthorized: false });
+
+    const supaCfg = dbModule.buildPoolConfig("postgresql://postgres:pw@db.example.supabase.co:5432/postgres");
+    assert.deepStrictEqual(supaCfg.ssl, { rejectUnauthorized: false });
+
+    const localCfg = dbModule.buildPoolConfig("postgresql://postgres:pw@localhost:5432/monludo");
+    assert.strictEqual(localCfg.ssl, false);
+
+    const loopbackCfg = dbModule.buildPoolConfig("postgresql://postgres:pw@127.0.0.1:5432/monludo");
+    assert.strictEqual(loopbackCfg.ssl, false);
+
+    const ddlAll = dbModule.SCHEMA_STATEMENTS.join("\n");
+    assert.ok(ddlAll.includes("CREATE TABLE IF NOT EXISTS players"));
+    assert.ok(ddlAll.includes("CREATE TABLE IF NOT EXISTS ranked_matches"));
+    assert.ok(ddlAll.includes("CREATE INDEX IF NOT EXISTS idx_players_elo ON players (elo DESC)"));
+});
+
+testCase("leaderboardStore (adaptateur Postgres simulé) utilise des requêtes paramétrées et une transaction idempotente", async () => {
+    const executed = [];
+    const seenMatches = new Set();
+    const mockPlayers = new Map();
+
+    const mockClient = {
+        async query(sql, params = []) {
+            executed.push({ sql: sql.trim(), params });
+            if (sql.includes("BEGIN") || sql.includes("COMMIT") || sql.includes("ROLLBACK")) {
+                return { rowCount: 0, rows: [] };
+            }
+            if (sql.includes("INSERT INTO players")) {
+                if (!mockPlayers.has(params[0])) {
+                    mockPlayers.set(params[0], {
+                        player_id: params[0], pseudo: params[1], country: params[2],
+                        elo: 1000, wins: 0, losses: 0, matches: 0, streak: 0, best_streak: 0, is_creator: params[3]
+                    });
+                }
+                return { rowCount: 1, rows: [] };
+            }
+            if (sql.includes("FOR UPDATE")) {
+                return {
+                    rowCount: 2,
+                    rows: [mockPlayers.get(params[0]), mockPlayers.get(params[1])].filter(Boolean)
+                };
+            }
+            if (sql.includes("INSERT INTO ranked_matches")) {
+                if (seenMatches.has(params[0])) return { rowCount: 0, rows: [] };
+                seenMatches.add(params[0]);
+                return { rowCount: 1, rows: [{ match_id: params[0] }] };
+            }
+            if (sql.includes("UPDATE players")) {
+                const row = mockPlayers.get(params[0]);
+                if (row) row.elo = params[3];
+                return { rowCount: 1, rows: [] };
+            }
+            return { rowCount: 0, rows: [] };
+        },
+        release() {}
+    };
+
+    const fakeDb = {
+        isPostgresEnabled: () => true,
+        getPool: () => ({ connect: async () => mockClient }),
+        query: (sql, params) => mockClient.query(sql, params)
+    };
+
+    const pgStore = createLeaderboardStore({ persist: false, db: fakeDb });
+    const first = await pgStore.recordMatchResultAsync({
+        matchId: "rk-tx-001",
+        winnerId: "p_w1",
+        loserId: "p_l1",
+        winnerMeta: { pseudo: "W'; DROP TABLE players; --", country: "BF" },
+        loserMeta: { pseudo: "L1", country: "FR" }
+    });
+    assert.strictEqual(first.winner.delta, 16);
+    assert.strictEqual(first.loser.delta, -16);
+    assert.ok(executed.some(q => q.sql === "BEGIN"));
+    assert.ok(executed.some(q => q.sql === "COMMIT"));
+    // Aucune interpolation directe de l'entrée utilisateur dans le SQL
+    assert.strictEqual(executed.some(q => q.sql.includes("DROP TABLE")), false);
+
+    // Second appel avec le même matchId -> ROLLBACK + skipped: true
+    executed.length = 0;
+    const dup = await pgStore.recordMatchResultAsync({
+        matchId: "rk-tx-001",
+        winnerId: "p_w1",
+        loserId: "p_l1"
+    });
+    assert.strictEqual(dup.ok, false);
+    assert.strictEqual(dup.skipped, true);
+    assert.ok(executed.some(q => q.sql === "ROLLBACK"));
+    assert.strictEqual(mockPlayers.get("p_w1").elo, 1016);
+});
+
+Promise.all(pendingAsyncTests).then(() => {
+    console.log(process.exitCode ? "\n✗ DES TESTS ONT ÉCHOUÉ" : "\n✓ TOUS LES TESTS PASSENT");
+});
