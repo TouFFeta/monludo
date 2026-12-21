@@ -39,6 +39,7 @@ const {
     handleGameMoveRequest,
     handlePlayerDisconnect,
     handleRoomReconnect,
+    handleRoomResyncRequest,
     settleRankedRoom,
     findBestRankedMatch,
     nettoyerTexteChat,
@@ -2629,6 +2630,81 @@ testCase("Étape 6 : Série Best-of-3 (progression 1/3 → 2/3 → champion → 
     assert.strictEqual(newSeries.series.round, 1);
     assert.deepStrictEqual(newSeries.series.wins, {});
     assert.strictEqual(newSeries.series.winnerColor, null);
+});
+
+testCase("Étape 7 : seq incrémental, lastAction structuré (roll/move/capture) et handleRoomResyncRequest", () => {
+    const gm = creerGestionnaireDeRooms();
+    const room = gm.createRoom("h1", "Alice").room;
+    const p2 = gm.joinRoom(room.roomId, "p2", "Bob").player;
+    const started = gm.startGame(room.roomId, "h1");
+    assert.strictEqual(started.ok, true);
+    assert.strictEqual(room.actionSeq, 0);
+    assert.strictEqual(room.lastAction, null);
+
+    // Positionne un pion bleu sur la case d'entrée rouge (position relative 0 pour rouge -> position 26 pour bleu)
+    const blueToken = room.gameState.tokens.find(t => t.id === "blue-0");
+    // Case [6, 3] = RING[2], soit position 2 pour rouge, et (2 - 26 + 52) % 52 = 28 pour bleu
+    setTokenPosition(room.gameState.tokens.find(t => t.id === "red-0"), 0);
+    setTokenPosition(blueToken, 28);
+
+    const emitted = [];
+    const emitRoom = (rid, ev, p) => emitted.push({ rid, ev, p });
+
+    const r1 = handleGameRollRequest({
+        gestionnaireRooms: gm,
+        roomId: room.roomId,
+        clientId: "h1",
+        randomIntFn: () => 2,
+        roomLocks: new Map(),
+        emitRoom
+    });
+    assert.strictEqual(r1.ok, true);
+    assert.strictEqual(r1.seq, 1);
+    assert.strictEqual(r1.lastAction.type, "roll");
+    assert.strictEqual(r1.lastAction.color, "red");
+    assert.strictEqual(r1.lastAction.diceValue, 2);
+    assert.ok(Number.isFinite(r1.lastAction.timestamp));
+
+    const m1 = handleGameMoveRequest({
+        gestionnaireRooms: gm,
+        roomId: room.roomId,
+        clientId: "h1",
+        tokenIndex: 0,
+        targetPosition: 2,
+        roomLocks: new Map(),
+        emitRoom
+    });
+    assert.strictEqual(m1.ok, true);
+    assert.strictEqual(m1.seq, 2);
+    assert.strictEqual(m1.lastAction.type, "capture");
+    assert.strictEqual(m1.lastAction.color, "red");
+    assert.strictEqual(m1.lastAction.pawnIndex, 0);
+    assert.strictEqual(m1.lastAction.from, 0);
+    assert.strictEqual(m1.lastAction.to, 2);
+    assert.strictEqual(m1.lastAction.steps, 2);
+    assert.strictEqual(m1.lastAction.capturedColor, "blue");
+    assert.strictEqual(m1.lastAction.capturedPawnIndex, 0);
+
+    // Resync autoritaire renvoie seq=2, lastAction et state à jour
+    const badResync = handleRoomResyncRequest({
+        gestionnaireRooms: gm,
+        roomId: room.roomId,
+        clientId: "intrus",
+        playerToken: "wrong"
+    });
+    assert.strictEqual(badResync.ok, false);
+
+    const resyncP2 = handleRoomResyncRequest({
+        gestionnaireRooms: gm,
+        roomId: room.roomId,
+        clientId: "p2",
+        playerToken: p2.playerToken
+    });
+    assert.strictEqual(resyncP2.ok, true);
+    assert.strictEqual(resyncP2.seq, 2);
+    assert.strictEqual(resyncP2.lastAction.type, "capture");
+    assert.strictEqual(resyncP2.state.tokens.find(t => t.id === "red-0").position, 2);
+    assert.strictEqual(resyncP2.state.tokens.find(t => t.id === "blue-0").position, -1);
 });
 
 Promise.all(pendingAsyncTests).then(() => {

@@ -315,9 +315,11 @@ function createBoard3DEngine() {
   let lastFrameTime = 0;
   let clockElapsed = 0;
   let disposed = false;
+  let loopManuallyPaused = false;
   let shakeIntensity = 0;
   let hoveredPawnKey = null;
   let lastPointerMoveAt = 0;
+  let keyLight = null;
 
   /* Camera damped state */
   const camCurrentPos = new THREE.Vector3(0, 18.5, 15.2);
@@ -337,7 +339,14 @@ function createBoard3DEngine() {
   const activeSkinSig = {};        // color -> "skinId:flag"
   const stackBadges = new Map();   // containerKey -> sprite mesh
   const badgeTexCache = new Map(); // "color:count" -> CanvasTexture
-  const effects = [];              // expanding landing/capture rings
+  const homePathTexCache = new Map(); // "skinId:color:flag:sw" -> CanvasTexture
+  const RING_POOL_SIZE = 16;
+  const ringPool = [];             // pooled expanding landing/capture rings (zero GC)
+  let arrivalRingGroup = null;
+  let arrivalRingMat = null;
+  let arrivalRingOuterMat = null;
+  let arrivalTimer = 0;
+  let arrivalDuration = 1.2;
   const activeTweens = new Map();  // tokenId -> tween descriptor
   const disposableGeos = [];
   const disposableMats = [];
@@ -374,6 +383,69 @@ function createBoard3DEngine() {
   const trailPool = [];
   let trailGeos = null;
   const homePathTileTexs = {};
+
+  function isMobileViewport() {
+    return typeof window !== "undefined" && window.innerWidth <= 768;
+  }
+
+  function getTargetPixelRatio() {
+    if (isSoftwareGl) return 1;
+    const dpr = typeof window !== "undefined" ? (window.devicePixelRatio || 1) : 1;
+    return Math.min(dpr, isMobileViewport() ? 1.5 : 2);
+  }
+
+  function requestShadowUpdate() {
+    if (renderer && renderer.shadowMap && !isSoftwareGl) {
+      renderer.shadowMap.needsUpdate = true;
+    }
+  }
+
+  function shouldPauseLoop() {
+    if (disposed || !isReady || loopManuallyPaused) return true;
+    if (typeof document !== "undefined" && document.hidden) return true;
+    if (container && typeof container.closest === "function") {
+      const gameScreen = container.closest("#gameScreen");
+      if (gameScreen && !gameScreen.classList.contains("active-screen")) return true;
+    }
+    return false;
+  }
+
+  function ensureLoopRunning() {
+    if (disposed || !isReady || !renderer || !scene || !camera) return;
+    if (shouldPauseLoop()) return;
+    if (!frameId) {
+      lastFrameTime = 0;
+      tick();
+    }
+  }
+
+  function pauseLoop() {
+    loopManuallyPaused = true;
+    if (frameId) {
+      window.cancelAnimationFrame(frameId);
+      window.clearTimeout(frameId);
+      frameId = 0;
+    }
+    lastFrameTime = 0;
+  }
+
+  function resumeLoop() {
+    loopManuallyPaused = false;
+    ensureLoopRunning();
+  }
+
+  function onVisibilityChange() {
+    if (typeof document !== "undefined" && document.hidden) {
+      if (frameId) {
+        window.cancelAnimationFrame(frameId);
+        window.clearTimeout(frameId);
+        frameId = 0;
+      }
+      lastFrameTime = 0;
+    } else {
+      ensureLoopRunning();
+    }
+  }
 
   /* Shared geometries & textures */
   let shadowDiscTex = null;
@@ -461,7 +533,8 @@ function createBoard3DEngine() {
     const key = new THREE.DirectionalLight(0xfff8ec, 1.22);
     key.position.set(-8.5, 18, 10);
     key.castShadow = !isSoftwareGl;
-    key.shadow.mapSize.set(1024, 1024);
+    const shadowSize = isMobileViewport() ? 512 : 1024;
+    key.shadow.mapSize.set(shadowSize, shadowSize);
     key.shadow.camera.near = 4;
     key.shadow.camera.far = 42;
     const d = 10.6;
@@ -471,7 +544,8 @@ function createBoard3DEngine() {
     key.shadow.camera.bottom = -d;
     key.shadow.bias = -0.0004;
     key.shadow.normalBias = 0.028;
-    key.shadow.radius = 2.8;
+    key.shadow.radius = isMobileViewport() ? 2.0 : 2.8;
+    keyLight = key;
     scene.add(key);
 
     // Crisp rim light behind board to trace silhouettes cleanly
@@ -1048,6 +1122,52 @@ function createBoard3DEngine() {
         sx: 1, sy: 1, sz: 1, shrink: false, baseOpacity: 0.85
       });
     }
+
+    // Reusable expanding ring pool (zero runtime allocation/dispose in tick)
+    if (effectRingGeo) {
+      for (let i = 0; i < RING_POOL_SIZE; i++) {
+        const mat = trackMat(new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0,
+          depthWrite: false
+        }));
+        const mesh = new THREE.Mesh(effectRingGeo, mat);
+        mesh.visible = false;
+        mesh.renderOrder = 19;
+        scene.add(mesh);
+        ringPool.push({ mesh, mat, active: false, elapsed: 0, duration: 0.42, maxScale: 1.9 });
+      }
+    }
+
+    // Subtle arrival highlight halo for the last moved pawn & cell (~1.2s)
+    if (!arrivalRingGroup && ringGeo) {
+      arrivalRingGroup = new THREE.Group();
+      arrivalRingGroup.visible = false;
+      arrivalRingGroup.renderOrder = 17;
+      arrivalRingMat = trackMat(new THREE.MeshBasicMaterial({
+        color: COLORS.goldAccent,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.88,
+        depthWrite: false
+      }));
+      arrivalRingOuterMat = trackMat(new THREE.MeshBasicMaterial({
+        color: COLORS.ivoryRim,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false
+      }));
+      const innerA = new THREE.Mesh(ringGeo, arrivalRingMat);
+      const outerGeoA = trackGeo(new THREE.RingGeometry(0.45, 0.54, 32));
+      outerGeoA.rotateX(-Math.PI / 2);
+      const outerA = new THREE.Mesh(outerGeoA, arrivalRingOuterMat);
+      outerA.position.y = -0.002;
+      arrivalRingGroup.add(innerA, outerA);
+      scene.add(arrivalRingGroup);
+    }
   }
 
   function spawnTrailMark(color, x, y, z, yaw, stepFrac = 0) {
@@ -1262,18 +1382,19 @@ function createBoard3DEngine() {
     houseFrameMaterials[color] = builtHouse.frameMat || null;
     houseBaseEmissive[color] = builtHouse.frameMat ? (builtHouse.frameMat.emissiveIntensity || 0) : 0;
 
-    // 2. Restyle Home Path Tiles with procedural skin-matched CanvasTexture (color stays unmistakable!)
+    // 2. Restyle Home Path Tiles with cached procedural skin-matched CanvasTexture
     const hpMat = homePathTileMats[color];
     if (hpMat) {
-      if (homePathTileTexs[color]) {
-        homePathTileTexs[color].dispose();
-        homePathTileTexs[color] = null;
+      const texKey = `${skinId}:${color}:${skinFlag || "BF"}:${isSoftwareGl ? 1 : 0}`;
+      let nextTex = homePathTexCache.get(texKey);
+      if (!nextTex) {
+        nextTex = buildHomePathTileTex(THREE, skinId, PLAYER_HEX[color], skinFlag || "BF", {
+          isSoftwareGl,
+          maxAnisotropy: maxAniso
+        });
+        applyTextureQuality(nextTex);
+        homePathTexCache.set(texKey, nextTex);
       }
-      const nextTex = buildHomePathTileTex(THREE, skinId, PLAYER_HEX[color], skinFlag || "BF", {
-        isSoftwareGl,
-        maxAnisotropy: maxAniso
-      });
-      applyTextureQuality(nextTex);
       homePathTileTexs[color] = nextTex;
       hpMat.map = nextTex;
       hpMat.color.setHex(0xffffff);
@@ -1326,6 +1447,7 @@ function createBoard3DEngine() {
     C.PLAYER_ORDER.forEach(color => {
       rebuildPlayerSkin(color, activeSkinMap[color], force);
     });
+    requestShadowUpdate();
   }
           // (fields already populated above)
 
@@ -1402,19 +1524,19 @@ function createBoard3DEngine() {
   }
 
   function spawnRingEffect(x, y, z, colorHex, maxScale = 1.9, duration = 0.42) {
-    if (prefersReducedMotion() || !effectRingGeo) return;
-    const mat = new THREE.MeshBasicMaterial({
-      color: colorHex,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.88,
-      depthWrite: false
-    });
-    const mesh = new THREE.Mesh(effectRingGeo, mat);
-    mesh.position.set(x, y + 0.03, z);
-    mesh.scale.set(0.45, 1, 0.45);
-    scene.add(mesh);
-    effects.push({ mesh, mat, elapsed: 0, duration, maxScale });
+    if (prefersReducedMotion() || !ringPool.length) return;
+    const slot = ringPool.find(r => !r.active);
+    if (!slot) return;
+    slot.active = true;
+    slot.elapsed = 0;
+    slot.duration = duration;
+    slot.maxScale = maxScale;
+    slot.mat.color.setHex(colorHex);
+    slot.mat.opacity = 0.88;
+    slot.mesh.position.set(x, y + 0.03, z);
+    slot.mesh.scale.set(0.45, 1, 0.45);
+    slot.mesh.visible = true;
+    ensureLoopRunning();
   }
 
   /* ------------------------------------------------------------------------
@@ -1424,6 +1546,8 @@ function createBoard3DEngine() {
     if (!isReady || !state || !Array.isArray(state.tokens)) return;
     lastState = state;
     if (options.snap === true) activeTweens.clear();
+    requestShadowUpdate();
+    ensureLoopRunning();
 
     const C = getConstants();
     if (!C) return;
@@ -1698,9 +1822,19 @@ function createBoard3DEngine() {
       entry.targetYaw = Math.atan2(dx, dz);
     }
 
+    // Mettre à jour targetPos immédiatement pour que la fin du tween ne ramène jamais le pion en arrière
+    entry.baseY = end.y;
+    entry.targetPos.set(end.x, end.y, end.z);
+    entry.root.visible = true;
+    entry.bodyGroup.visible = true;
+    entry.shadow.visible = true;
+    requestShadowUpdate();
+    ensureLoopRunning();
+
     if (prefersReducedMotion()) {
       entry.yaw = entry.targetYaw;
       entry.bodyGroup.rotation.y = entry.yaw;
+      entry.root.position.copy(entry.targetPos);
       return;
     }
 
@@ -1753,6 +1887,23 @@ function createBoard3DEngine() {
       : (profile.moveStyle === "noble" || profile.moveStyle === "royal") ? 0xf0c954
       : (PLAYER_HEX[color] || COLORS.ivoryRim);
     spawnRingEffect(entry.targetPos.x, entry.baseY, entry.targetPos.z, ringHex, profile.moveStyle === "heavy" ? 1.9 : 1.55, 0.34);
+    requestShadowUpdate();
+    ensureLoopRunning();
+  }
+
+  function highlightLastArrival(color, tokenIndex, durationMs = 1200) {
+    if (!isReady || !arrivalRingGroup || !arrivalRingMat) return;
+    const tokenId = `${color}-${tokenIndex}`;
+    const entry = pawnMap.get(tokenId);
+    if (!entry) return;
+    const pHex = PLAYER_HEX[color] || COLORS.goldAccent;
+    arrivalRingMat.color.setHex(pHex);
+    arrivalRingGroup.position.set(entry.targetPos.x, (entry.baseY || TILE_TOP_Y) + 0.032, entry.targetPos.z);
+    arrivalRingGroup.scale.set(1, 1, 1);
+    arrivalRingGroup.visible = true;
+    arrivalDuration = Math.max(0.4, (Number(durationMs) || 1200) / 1000);
+    arrivalTimer = arrivalDuration;
+    ensureLoopRunning();
   }
 
   function animateCapture(victimColor, victimTokenIndex, fromPosition, durationMs = 460, capturerColor = null) {
@@ -1816,6 +1967,11 @@ function createBoard3DEngine() {
     const dz = end.z - start.z;
     if (Math.hypot(dx, dz) > 0.01) entry.targetYaw = Math.atan2(dx, dz);
 
+    entry.baseY = end.y;
+    entry.targetPos.set(end.x, end.y, end.z);
+    requestShadowUpdate();
+    ensureLoopRunning();
+
     activeTweens.set(tokenId, {
       type: "capture",
       killStyle,
@@ -1841,6 +1997,8 @@ function createBoard3DEngine() {
       return;
     }
     const target = getDiceTargetRotation(safeVal);
+    requestShadowUpdate();
+    ensureLoopRunning();
     if (prefersReducedMotion()) {
       diceGroup.visible = true;
       diceGroup.scale.set(1, 1, 1);
@@ -1956,11 +2114,12 @@ function createBoard3DEngine() {
     if (rect.width < 10 || rect.height < 10) return;
     const width = Math.round(rect.width);
     const height = Math.round(rect.height);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(getTargetPixelRatio());
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     updateCameraTarget(false);
+    requestShadowUpdate();
   }
 
   function handleOrientationChange() {
@@ -2061,6 +2220,11 @@ function createBoard3DEngine() {
 
   function tick() {
     if (disposed || !renderer || !scene || !camera) return;
+    if (shouldPauseLoop()) {
+      frameId = 0;
+      lastFrameTime = 0;
+      return;
+    }
 
     const now = performance.now();
     const dt = lastFrameTime ? Math.min(0.05, (now - lastFrameTime) / 1000) : 0.016;
@@ -2180,6 +2344,9 @@ function createBoard3DEngine() {
         entry.yaw = entry.targetYaw;
         entry.shadow.scale.setScalar(entry.targetScale);
         entry.shadowMat.opacity = 0.56;
+        requestShadowUpdate();
+      } else {
+        requestShadowUpdate();
       }
     });
 
@@ -2234,20 +2401,36 @@ function createBoard3DEngine() {
       if (badge.visible) badge.quaternion.copy(camera.quaternion);
     });
 
-    // 5. Expanding landing/capture rings
-    for (let i = effects.length - 1; i >= 0; i--) {
-      const fx = effects[i];
+    // 5. Pooled expanding landing/capture rings (zero allocation/dispose)
+    for (let i = 0; i < ringPool.length; i++) {
+      const fx = ringPool[i];
+      if (!fx.active) continue;
       fx.elapsed += dt;
       const t = fx.elapsed / fx.duration;
       if (t >= 1) {
-        scene.remove(fx.mesh);
-        fx.mat.dispose();
-        effects.splice(i, 1);
+        fx.active = false;
+        fx.mesh.visible = false;
       } else {
         const easeOut = 1 - Math.pow(1 - t, 3);
         const s = THREE.MathUtils.lerp(0.45, fx.maxScale, easeOut);
         fx.mesh.scale.set(s, 1, s);
         fx.mat.opacity = 0.88 * (1 - t);
+      }
+    }
+
+    // 5A-bis. Subtle arrival highlight ring (~1.2s)
+    if (arrivalRingGroup && arrivalRingGroup.visible) {
+      arrivalTimer -= dt;
+      if (arrivalTimer <= 0) {
+        arrivalRingGroup.visible = false;
+        arrivalTimer = 0;
+      } else {
+        const prog = 1 - (arrivalTimer / arrivalDuration);
+        const pulse = 0.96 + Math.sin(clockElapsed * 7.5) * 0.10;
+        const fade = Math.min(1, arrivalTimer / 0.35);
+        arrivalRingGroup.scale.set(pulse, 1, pulse);
+        if (arrivalRingMat) arrivalRingMat.opacity = 0.88 * fade * (0.78 + 0.22 * (1 - prog));
+        if (arrivalRingOuterMat) arrivalRingOuterMat.opacity = 0.72 * fade;
       }
     }
 
@@ -2334,6 +2517,7 @@ function createBoard3DEngine() {
 
     // 6. Optional 3D dice animation
     if (diceGroup && diceGroup.visible) {
+      requestShadowUpdate();
       if (diceAnim) {
         diceAnim.elapsed += dt;
         const t = Math.min(1, diceAnim.elapsed / diceAnim.duration);
@@ -2357,6 +2541,7 @@ function createBoard3DEngine() {
         }
         if (diceVisibleTimer <= 0) {
           diceGroup.visible = false;
+          requestShadowUpdate();
         }
       }
     }
@@ -2426,10 +2611,12 @@ function createBoard3DEngine() {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.96;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(getTargetPixelRatio());
     maxAniso = getMaxAniso();
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
     renderer.setClearColor(COLORS.bg, 0);
     renderer.domElement.className = "ludo-3d-canvas";
     renderer.domElement.style.touchAction = "manipulation";
@@ -2467,6 +2654,7 @@ function createBoard3DEngine() {
       window.addEventListener("resize", handleResize);
     }
     window.addEventListener("orientationchange", handleOrientationChange);
+    document.addEventListener("visibilitychange", onVisibilityChange, false);
 
     isReady = true;
     document.body.classList.add("has-board-3d");
@@ -2475,8 +2663,7 @@ function createBoard3DEngine() {
 
     if (lastState) syncState(lastState);
 
-    lastFrameTime = 0;
-    tick();
+    ensureLoopRunning();
     return true;
   }
 
@@ -2493,10 +2680,12 @@ function createBoard3DEngine() {
     isReady = false;
     window.cancelAnimationFrame(frameId);
     window.clearTimeout(frameId);
+    frameId = 0;
 
     window.clearTimeout(orientationResizeTimer);
     orientationResizeTimer = 0;
     window.removeEventListener("orientationchange", handleOrientationChange);
+    document.removeEventListener("visibilitychange", onVisibilityChange, false);
     if (resizeObserver) {
       resizeObserver.disconnect();
       resizeObserver = null;
@@ -2512,11 +2701,18 @@ function createBoard3DEngine() {
       renderer.domElement.removeEventListener("webglcontextrestored", onContextRestored, false);
     }
 
-    effects.forEach(fx => {
+    ringPool.forEach(fx => {
       if (scene) scene.remove(fx.mesh);
-      fx.mat.dispose();
+      fx.active = false;
     });
-    effects.length = 0;
+    ringPool.length = 0;
+    if (arrivalRingGroup && scene) {
+      scene.remove(arrivalRingGroup);
+    }
+    arrivalRingGroup = null;
+    arrivalRingMat = null;
+    arrivalRingOuterMat = null;
+    arrivalTimer = 0;
 
     particlePool.forEach(pt => {
       if (scene) scene.remove(pt.mesh);
@@ -2539,11 +2735,12 @@ function createBoard3DEngine() {
     trailPool.length = 0;
     trailGeos = null;
 
+    homePathTexCache.forEach(tex => {
+      if (tex && typeof tex.dispose === "function") tex.dispose();
+    });
+    homePathTexCache.clear();
     Object.keys(homePathTileTexs).forEach(c => {
-      if (homePathTileTexs[c]) {
-        homePathTileTexs[c].dispose();
-        homePathTileTexs[c] = null;
-      }
+      homePathTileTexs[c] = null;
       if (homePathTileMats[c]) {
         homePathTileMats[c].map = null;
       }
@@ -2600,11 +2797,14 @@ function createBoard3DEngine() {
 
   function reset(state) {
     activeTweens.clear();
-    effects.forEach(fx => {
-      if (scene) scene.remove(fx.mesh);
-      fx.mat.dispose();
+    ringPool.forEach(fx => {
+      fx.active = false;
+      fx.mesh.visible = false;
     });
-    effects.length = 0;
+    if (arrivalRingGroup) {
+      arrivalRingGroup.visible = false;
+      arrivalTimer = 0;
+    }
     particlePool.forEach(pt => {
       pt.active = false;
       pt.mesh.visible = false;
@@ -2642,8 +2842,24 @@ function createBoard3DEngine() {
       entry.isLegal = false;
       entry.haloGroup.visible = false;
     });
-    if (state) syncState(state);
-    else if (lastState) syncState(lastState);
+    if (state) syncState(state, { snap: true });
+    else if (lastState) syncState(lastState, { snap: true });
+    requestShadowUpdate();
+    ensureLoopRunning();
+  }
+
+  function getPawnWorldPosition(tokenId) {
+    const entry = pawnMap.get(tokenId);
+    if (!entry) return null;
+    return {
+      x: entry.root.position.x,
+      y: entry.root.position.y,
+      z: entry.root.position.z,
+      targetX: entry.targetPos.x,
+      targetY: entry.targetPos.y,
+      targetZ: entry.targetPos.z,
+      containerKey: entry.containerKey
+    };
   }
 
   return {
@@ -2658,11 +2874,16 @@ function createBoard3DEngine() {
     updateLegalMoves,
     animateStep,
     animateLanding,
+    highlightLastArrival,
     animateCapture,
     rollDie,
     getDisplayedDieValue: () => diceTargetValue,
+    getPawnWorldPosition,
+    getWorldPosForPosition,
     clearGhostTarget,
     setSkins,
+    pause: pauseLoop,
+    resume: resumeLoop,
     resize: handleResize
   };
 }

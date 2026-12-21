@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Jouez gratuitement à monludo, un jeu de Ludo 3D sur navigateur : bots IA, mode local Passer-jouer, salons privés entre amis et duel classé 1v1 Elo.">
+  <meta name="author" content="TouFFeta">
   <link rel="canonical" href="https://monludo.onrender.com/">
   <meta name="theme-color" content="#F7F4EE">
   <meta name="mobile-web-app-capable" content="yes">
@@ -34,7 +35,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css?v=17">
-  <link rel="stylesheet" href="style-fix.css?v=33">
+  <link rel="stylesheet" href="style-fix.css?v=35">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -43,6 +44,14 @@
     "url": "https://monludo.onrender.com/",
     "image": "https://monludo.onrender.com/assets/og-preview.png",
     "description": "Jouez gratuitement à monludo, un jeu de Ludo 3D sur navigateur : bots IA, mode local Passer-jouer, salons privés entre amis et duel classé 1v1 Elo.",
+    "author": {
+      "@type": "Person",
+      "name": "TouFFeta"
+    },
+    "creator": {
+      "@type": "Person",
+      "name": "TouFFeta"
+    },
     "inLanguage": "fr",
     "genre": ["Board game", "Strategy", "Casual"],
     "gamePlatform": ["Web browser", "Mobile browser"],
@@ -332,6 +341,7 @@
           <p class="home-seo-desc">
             monludo est un jeu de Ludo 3D gratuit sur navigateur : affrontez des bots, partagez une table locale en Passer-jouer, ouvrez un salon privé entre amis ou grimpez le classement Elo en 1v1.
           </p>
+          <p class="home-creator-credit">monludo — Créé par <strong>TouFFeta</strong></p>
         </section>
       </main>
     </section>
@@ -344,6 +354,10 @@
         </button>
         <div id="gameModeLabel" class="mode-label-pill">monludo · Partie locale</div>
         <div class="topbar-actions">
+          <span id="networkStatusPill" class="network-status-pill" data-net-state="idle" hidden aria-live="polite">
+            <span class="net-status-dot" aria-hidden="true"></span>
+            <span class="net-status-label">En ligne</span>
+          </span>
           <span id="seriesStatusPill" class="series-status-pill" hidden aria-live="polite"></span>
           <span id="spectatorBadge" class="spectator-badge" hidden>Spectateur</span>
           <span id="spectatorCountPill" class="spectator-count-pill" hidden aria-label="Spectateurs en direct">👁 0</span>
@@ -465,7 +479,12 @@
             <button class="emote-btn" type="button" data-emote-id="wave" aria-label="Salut">👋</button>
           </div>
 
-          <section class="players-card" aria-label="Joueurs en partie">
+          <div id="mobileSideTabs" class="mobile-side-tabs" role="tablist" aria-label="Panneaux de partie">
+            <button id="mobileTabPlayers" class="mobile-side-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="playersCardPanel">Joueurs</button>
+            <button id="mobileTabHistory" class="mobile-side-tab" type="button" role="tab" aria-selected="false" aria-controls="historyCardPanel">Historique</button>
+          </div>
+
+          <section id="playersCardPanel" class="players-card" aria-label="Joueurs en partie">
             <div class="players-card-heading"><strong>Joueurs</strong><span>4 maisons</span></div>
             <div class="player-row" data-color="red">
               <span class="player-color red" aria-hidden="true"></span>
@@ -508,7 +527,7 @@
             </button>
           </div>
 
-          <section class="history-card">
+          <section id="historyCardPanel" class="history-card">
             <div class="history-header"><span class="history-title">Historique</span><span id="historyCount" class="history-count">0</span></div>
             <div id="historyList" class="history-list"><div class="history-empty">Aucun événement.</div></div>
           </section>
@@ -871,6 +890,8 @@
         <li><strong>Ponts (blocages) :</strong> deux pions alliés ou plus forment un blocage qu'un groupe plus petit ne peut pas traverser.</li>
         <li><strong>Victoire :</strong> amène tes 4 pions exactement au centre du plateau pour remporter la partie.</li>
       </ul>
+
+      <p class="modal-creator-credit">Développé par <strong>TouFFeta</strong></p>
 
       <div class="ui-modal-footer single">
         <button id="closeRulesFooterBtn" class="btn-forest-3d" type="button">Compris</button>
@@ -1258,6 +1279,7 @@
         <input id="view25dToggle" class="audio-setting-toggle" type="checkbox" checked>
       </label>
       <p class="settings-audio-note">Les préférences sont enregistrées sur cet appareil.</p>
+      <p class="modal-creator-credit">Développé par <strong>TouFFeta</strong></p>
     </section>
   </div>
 
@@ -1294,9 +1316,9 @@
   <script src="shared/game.js?v=1"></script>
   <script src="/socket.io/socket.io.js"></script>
   <script src="audio.js?v=2"></script>
-  <script type="module" src="board3d.js?v=10"></script>
+  <script type="module" src="board3d.js?v=11"></script>
   <script type="module" src="shop3d.js?v=6"></script>
-  <script src="script.js?v=36"></script>
+  <script src="script.js?v=37"></script>
 
   <script>
     (function () {

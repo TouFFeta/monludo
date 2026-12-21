@@ -749,6 +749,21 @@ function handleTurnTimeout({
         currentPlayerIndex: (room.gameState.currentPlayerIndex + 1) % activePlayers.length
     });
     room.gameState = nextState;
+    const seq = nextRoomSeq(room);
+    const skipAction = {
+        type: "skip",
+        color: activeColor,
+        diceValue: null,
+        pawnIndex: null,
+        from: null,
+        to: null,
+        steps: 0,
+        capturedColor: null,
+        capturedPawnIndex: null,
+        reason: "auto_pass",
+        timestamp: nowFn()
+    };
+    room.lastAction = skipAction;
     const deadlineAt = scheduleTurnTimer({
         room,
         gestionnaireRooms: gm,
@@ -763,6 +778,8 @@ function handleTurnTimeout({
     if (typeof emitRoom === "function") {
         emitRoom(room.roomId, "TURN_TIMEOUT_ACTION", {
             roomId: room.roomId,
+            seq,
+            lastAction: skipAction,
             color: activeColor,
             action: "auto_pass",
             timeouts: nextTimeoutCount,
@@ -771,6 +788,8 @@ function handleTurnTimeout({
         });
         emitRoom(room.roomId, "STATE_RESYNC_AFTER_RECONNECT", {
             roomId: room.roomId,
+            seq,
+            lastAction: skipAction,
             status: room.status,
             room: sanitizeRoomForBroadcast(room),
             state: room.gameState,
@@ -781,7 +800,7 @@ function handleTurnTimeout({
             diceValue: null
         });
     }
-    return { ok: true, action: "auto_pass", color: activeColor, timeouts: nextTimeoutCount };
+    return { ok: true, action: "auto_pass", color: activeColor, timeouts: nextTimeoutCount, seq, lastAction: skipAction };
 }
 
 function expirerRoomsAttente() {
@@ -990,9 +1009,12 @@ function tryProcessRankedQueue(now = Date.now()) {
             scheduleTimer: true
         });
         const vue = sanitizeRoomForBroadcast(room);
+        const initialSeq = Number.isInteger(room.actionSeq) ? room.actionSeq : 0;
         entryA.socket.emit("RANKED_MATCH_FOUND", {
             roomId: room.roomId,
             rankedMatchId: room.rankedMatchId,
+            seq: initialSeq,
+            lastAction: room.lastAction || null,
             turnDeadlineAt,
             turnDurationMs: room.turnDurationMs,
             you: sanitizeSelfPlayer(playerRed, { includeToken: true }),
@@ -1009,6 +1031,8 @@ function tryProcessRankedQueue(now = Date.now()) {
         entryB.socket.emit("RANKED_MATCH_FOUND", {
             roomId: room.roomId,
             rankedMatchId: room.rankedMatchId,
+            seq: initialSeq,
+            lastAction: room.lastAction || null,
             turnDeadlineAt,
             turnDurationMs: room.turnDurationMs,
             you: sanitizeSelfPlayer(playerBlue, { includeToken: true }),
@@ -1026,6 +1050,12 @@ function tryProcessRankedQueue(now = Date.now()) {
         pair = findBestRankedMatch(rankedQueue, now);
     }
     emitRankedQueueStatuses(now);
+}
+
+function nextRoomSeq(room) {
+    if (!room) return 1;
+    room.actionSeq = Number.isInteger(room.actionSeq) ? room.actionSeq + 1 : 1;
+    return room.actionSeq;
 }
 
 const roomExpiryInterval = setInterval(expirerRoomsAttente, 15 * 1000);
@@ -1086,6 +1116,24 @@ function handleGameRollRequest({
         }
 
         room.gameState = result.state;
+        const seq = nextRoomSeq(room);
+        const isThirdSix = Array.isArray(result.events) && result.events.some(e => e.type === "THIRD_SIX");
+        const isNoMove = Array.isArray(result.events) && result.events.some(e => e.type === "NO_LEGAL_MOVE");
+        const lastAction = {
+            type: (isThirdSix || isNoMove) ? "skip" : "roll",
+            color: activeColor,
+            diceValue,
+            pawnIndex: null,
+            from: null,
+            to: null,
+            steps: 0,
+            capturedColor: null,
+            capturedPawnIndex: null,
+            reason: isThirdSix ? "third_six" : (isNoMove ? "no_legal_move" : null),
+            timestamp: nowFn()
+        };
+        room.lastAction = lastAction;
+
         if (!isAuto) {
             if (!room.turnTimeouts || typeof room.turnTimeouts !== "object") room.turnTimeouts = {};
             room.turnTimeouts[activeColor] = 0;
@@ -1105,6 +1153,8 @@ function handleGameRollRequest({
 
         const payload = {
             roomId: room.roomId,
+            seq,
+            lastAction,
             state: result.state,
             events: result.events,
             diceValue: diceValue,
@@ -1121,6 +1171,8 @@ function handleGameRollRequest({
         return {
             ok: true,
             roomId: room.roomId,
+            seq,
+            lastAction,
             state: result.state,
             events: result.events,
             diceValue: diceValue,
@@ -1189,6 +1241,11 @@ function handleGameMoveRequest({
 
     roomLocks.set(roomId, true);
     try {
+        const preMoveDice = room.gameState.diceValue;
+        const preMoveToken = Array.isArray(room.gameState.tokens)
+            ? room.gameState.tokens.find(t => t && t.color === player.color && t.tokenIndex === tokenIndex)
+            : null;
+        const preMoveFrom = preMoveToken ? preMoveToken.position : null;
         const action = {
             type: "MOVE",
             playerColor: player.color,
@@ -1201,6 +1258,35 @@ function handleGameMoveRequest({
         }
 
         room.gameState = result.state;
+        const seq = nextRoomSeq(room);
+        const eventsArr = Array.isArray(result.events) ? result.events : [];
+        const moveApplied = eventsArr.find(e => e.type === "MOVE_APPLIED");
+        const captureEv = eventsArr.find(e => e.type === "CAPTURE");
+        const firstVictim = captureEv && Array.isArray(captureEv.tokens) && captureEv.tokens.length > 0
+            ? captureEv.tokens[0]
+            : null;
+        const fromPos = moveApplied && Number.isInteger(moveApplied.fromPosition) ? moveApplied.fromPosition : preMoveFrom;
+        const toPos = moveApplied && Number.isInteger(moveApplied.targetPosition) ? moveApplied.targetPosition : targetPosition;
+        const stepsCount = fromPos === -1
+            ? 1
+            : (Number.isInteger(fromPos) && Number.isInteger(toPos) && toPos >= fromPos
+                ? (toPos - fromPos)
+                : (Number.isInteger(preMoveDice) ? preMoveDice : 0));
+        const lastAction = {
+            type: firstVictim ? "capture" : "move",
+            color: player.color,
+            diceValue: Number.isInteger(preMoveDice) ? preMoveDice : null,
+            pawnIndex: tokenIndex,
+            from: fromPos,
+            to: toPos,
+            steps: stepsCount,
+            capturedColor: firstVictim ? firstVictim.color : null,
+            capturedPawnIndex: firstVictim && Number.isInteger(firstVictim.tokenIndex) ? firstVictim.tokenIndex : null,
+            capturedTokens: captureEv && Array.isArray(captureEv.tokens) ? captureEv.tokens : [],
+            timestamp: nowFn()
+        };
+        room.lastAction = lastAction;
+
         if (!isAuto) {
             if (!room.turnTimeouts || typeof room.turnTimeouts !== "object") room.turnTimeouts = {};
             room.turnTimeouts[player.color] = 0;
@@ -1226,6 +1312,8 @@ function handleGameMoveRequest({
 
         const payload = {
             roomId: room.roomId,
+            seq,
+            lastAction,
             state: result.state,
             events: result.events,
             playerColor: player.color,
@@ -1260,6 +1348,8 @@ function handleGameMoveRequest({
         return {
             ok: true,
             roomId: room.roomId,
+            seq,
+            lastAction,
             state: result.state,
             events: result.events,
             playerColor: player.color,
@@ -1524,6 +1614,8 @@ function handleRoomReconnect({
     const vue = sanitizeRoomForBroadcast(room);
     const resyncPayload = {
         roomId: room.roomId,
+        seq: Number.isInteger(room.actionSeq) ? room.actionSeq : 0,
+        lastAction: room.lastAction || null,
         status: room.status,
         role: isSpec ? "spectator" : "player",
         room: vue,
@@ -1565,10 +1657,63 @@ function handleRoomReconnect({
     return { ok: true, ...resyncPayload };
 }
 
+function handleRoomResyncRequest({
+    gestionnaireRooms: gm = gestionnaireRooms,
+    roomId,
+    clientId,
+    socket = null,
+    playerToken = null
+}) {
+    if (!roomId || !clientId) return { ok: false, error: "MISSING_FIELDS" };
+    const room = gm.getRoom(roomId);
+    if (!room) return { ok: false, error: "ROOM_NOT_FOUND" };
+
+    const player = getPlayerInRoom(room, clientId);
+    let spectator = null;
+    if (!player && Array.isArray(room.spectators)) {
+        spectator = room.spectators.find(s => s.clientId === clientId) || null;
+    }
+    if (!player && !spectator) {
+        return { ok: false, error: "PLAYER_NOT_IN_ROOM" };
+    }
+
+    const member = player || spectator;
+    const sessionOk = socket
+        ? verifySocketSession({ room, clientId, player: member, socket })
+        : false;
+    const tokenOk = Boolean(playerToken && member.playerToken && member.playerToken === playerToken);
+    if (!sessionOk && !tokenOk) {
+        return { ok: false, error: "UNAUTHORIZED" };
+    }
+
+    const isSpec = !player && Boolean(spectator);
+    const vue = sanitizeRoomForBroadcast(room);
+    return {
+        ok: true,
+        roomId: room.roomId,
+        seq: Number.isInteger(room.actionSeq) ? room.actionSeq : 0,
+        lastAction: room.lastAction || null,
+        status: room.status,
+        role: isSpec ? "spectator" : "player",
+        room: vue,
+        you: isSpec ? sanitizeSelfSpectator(spectator) : sanitizeSelfPlayer(player),
+        state: room.gameState,
+        series: vue.series,
+        spectatorCount: vue.spectatorCount,
+        turnDeadlineAt: room.status === "playing" ? (room.turnDeadlineAt || null) : null,
+        turnDurationMs: room.status === "playing" ? (room.turnDurationMs || TURN_DURATION_MS) : null,
+        currentPlayerIndex: room.gameState ? room.gameState.currentPlayerIndex : null,
+        diceRolled: room.gameState ? Boolean(room.gameState.diceRolled) : false,
+        diceValue: room.gameState ? room.gameState.diceValue : null
+    };
+}
+
 function versVueClientPartie(room) {
     const vue = sanitizeRoomForBroadcast(room);
     return {
         room: vue,
+        seq: Number.isInteger(room.actionSeq) ? room.actionSeq : 0,
+        lastAction: room.lastAction || null,
         state: room.gameState,
         players: vue.players,
         series: vue.series,
@@ -1875,6 +2020,32 @@ io.on("connection", (socket) => {
         if (callback) callback(resultat);
     });
 
+    socket.on("ROOM_RESYNC", (payload, callback) => {
+        const { roomId, clientId, playerToken } = payload || {};
+        if (!roomId || !clientId) {
+            if (callback) callback({ ok: false, error: "MISSING_FIELDS" });
+            return;
+        }
+        if (!isValidRoomCode(roomId) || !isValidClientId(clientId)) {
+            if (callback) callback({ ok: false, error: "INVALID_INPUT" });
+            return;
+        }
+        const resultat = handleRoomResyncRequest({
+            gestionnaireRooms,
+            roomId,
+            clientId,
+            socket,
+            playerToken
+        });
+        if (resultat.ok) {
+            socket.join(roomId);
+            socket.data.roomId = roomId;
+            socket.data.clientId = clientId;
+            socket.data.role = resultat.role || "player";
+        }
+        if (callback) callback(resultat);
+    });
+
     socket.on("ROOM_LEAVE", (payload, callback) => {
         expirerRoomsAttente();
         const { roomId, clientId } = payload || {};
@@ -2021,7 +2192,18 @@ io.on("connection", (socket) => {
             emitRoom: (targetRoomId, eventName, eventPayload) => io.to(targetRoomId).emit(eventName, eventPayload)
         });
 
-        if (callback) callback(resultat.ok ? { ok: true, roomId: resultat.roomId, state: resultat.state, events: resultat.events, diceValue: resultat.diceValue, playerColor: resultat.playerColor, turnDeadlineAt: resultat.turnDeadlineAt, turnDurationMs: resultat.turnDurationMs } : { ok: false, error: resultat.error });
+        if (callback) callback(resultat.ok ? {
+            ok: true,
+            roomId: resultat.roomId,
+            seq: resultat.seq,
+            lastAction: resultat.lastAction,
+            state: resultat.state,
+            events: resultat.events,
+            diceValue: resultat.diceValue,
+            playerColor: resultat.playerColor,
+            turnDeadlineAt: resultat.turnDeadlineAt,
+            turnDurationMs: resultat.turnDurationMs
+        } : { ok: false, error: resultat.error });
     });
 
     socket.on("GAME_MOVE_REQUEST", (payload, callback) => {
@@ -2049,6 +2231,8 @@ io.on("connection", (socket) => {
         if (callback) callback(resultat.ok ? {
             ok: true,
             roomId: resultat.roomId,
+            seq: resultat.seq,
+            lastAction: resultat.lastAction,
             state: resultat.state,
             events: resultat.events,
             playerColor: resultat.playerColor,
@@ -2161,6 +2345,7 @@ module.exports = {
     handleGameMoveRequest,
     handlePlayerDisconnect,
     handleRoomReconnect,
+    handleRoomResyncRequest,
     nettoyerTexteChat,
     expirerRoomsAttente,
     versVueClient,

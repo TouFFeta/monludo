@@ -208,7 +208,9 @@ function creerGestionnaireDeRooms(options) {
             createdAt: createdAt,
             lastActivityAt: createdAt,
             hostClientId: null,
-            rematchReady: []
+            rematchReady: [],
+            actionSeq: 0,
+            lastAction: null
         };
         rooms.set(roomId, room);
         const joueur = ajouterJoueur(room, hostClientId, hostName, skinSelection, isCreator);
@@ -235,7 +237,9 @@ function creerGestionnaireDeRooms(options) {
             createdAt: createdAt,
             lastActivityAt: createdAt,
             hostClientId: entryA.clientId,
-            rematchReady: []
+            rematchReady: [],
+            actionSeq: 0,
+            lastAction: null
         };
         rooms.set(roomId, room);
 
@@ -459,6 +463,8 @@ function creerGestionnaireDeRooms(options) {
         const state = createInitialState(room.players.map(player => player.color));
         room.gameState = state;
         room.status = "playing";
+        room.actionSeq = 0;
+        room.lastAction = null;
         return { ok: true, room: room, state: state, player: room.players.find(p => p.clientId === clientId) };
     }
 
@@ -538,6 +544,8 @@ function creerGestionnaireDeRooms(options) {
             room.gameState = state;
             room.status = "playing";
             room.rematchReady = [];
+            room.actionSeq = 0;
+            room.lastAction = null;
             return {
                 ok: true,
                 reset: true,

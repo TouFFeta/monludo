@@ -4,6 +4,7 @@ const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
 const { io: createClient } = require("socket.io-client");
+const { RING, PLAYERS, TOKEN_STATE } = require("./shared/constants.js");
 const { httpServer, io, rankedQueue, leaderboardStore } = require("./server.js");
 
 function emitAck(socket, event, payload) {
@@ -906,6 +907,143 @@ async function runE2E() {
             const left = await emitAck(spec, "ROOM_LEAVE", { roomId, clientId: "s6-spec" });
             assert.strictEqual(left.ok, true);
             assert.strictEqual((await countDropP).spectatorCount, 0);
+        });
+
+        await check("Étape 7 E2E : 1v1 Classé — Client A (Rouge) sort un pion sur 6, Client B (Bleu) reçoit l'état exact + coordonnées hors base + ROOM_RESYNC", async () => {
+            const lbPath = path.join(__dirname, "ranked-leaderboard.json");
+            const hadLb = fs.existsSync(lbPath);
+            const prevLb = hadLb ? fs.readFileSync(lbPath, "utf8") : null;
+            const c1 = await connectClient(url);
+            const c2 = await connectClient(url);
+            sockets.push(c1, c2);
+
+            try {
+                const tok1 = "e2e-ranked-sync-token-aaa-11111";
+                const tok2 = "e2e-ranked-sync-token-bbb-22222";
+                const matchWait1 = waitForEvent(c1, "RANKED_MATCH_FOUND");
+                const matchWait2 = waitForEvent(c2, "RANKED_MATCH_FOUND");
+                const q1 = await emitAck(c1, "RANKED_QUEUE_JOIN", {
+                    clientId: "rk-sync-1",
+                    playerToken: tok1,
+                    pseudo: "SyncAlpha",
+                    country: "BF"
+                });
+                assert.strictEqual(q1.ok, true);
+                const q2 = await emitAck(c2, "RANKED_QUEUE_JOIN", {
+                    clientId: "rk-sync-2",
+                    playerToken: tok2,
+                    pseudo: "SyncBeta",
+                    country: "FR"
+                });
+                assert.strictEqual(q2.ok, true);
+
+                const [m1, m2] = await Promise.all([matchWait1, matchWait2]);
+                assert.strictEqual(m1.roomId, m2.roomId);
+                assert.strictEqual(m1.seq, 0);
+                const rankedRoomId = m1.roomId;
+
+                const redInfo = m1.you.color === "red"
+                    ? { socket: c1, clientId: m1.you.clientId, playerToken: m1.you.playerToken, color: "red" }
+                    : { socket: c2, clientId: m2.you.clientId, playerToken: m2.you.playerToken, color: "red" };
+                const blueInfo = m1.you.color === "blue"
+                    ? { socket: c1, clientId: m1.you.clientId, playerToken: m1.you.playerToken, color: "blue" }
+                    : { socket: c2, clientId: m2.you.clientId, playerToken: m2.you.playerToken, color: "blue" };
+
+                let liveState = m1.state;
+                let lastSeq = 0;
+                let redRolledSix = false;
+
+                for (let attempt = 0; attempt < 250 && !redRolledSix; attempt++) {
+                    const activeColor = liveState.activePlayers[liveState.currentPlayerIndex];
+                    const actor = activeColor === "red" ? redInfo : blueInfo;
+                    const waitBlueRoll = waitForEvent(blueInfo.socket, "GAME_ROLL_RESULT");
+                    const rollAck = await emitAck(actor.socket, "GAME_ROLL_REQUEST", {
+                        roomId: rankedRoomId,
+                        clientId: actor.clientId
+                    });
+                    assert.strictEqual(rollAck.ok, true);
+                    const rollOnBlue = await waitBlueRoll;
+                    assert.ok(rollOnBlue.seq > lastSeq);
+                    lastSeq = rollOnBlue.seq;
+                    liveState = rollOnBlue.state;
+                    assert.strictEqual(rollOnBlue.lastAction.type, liveState.diceRolled ? "roll" : "skip");
+                    assert.strictEqual(rollOnBlue.lastAction.color, activeColor);
+
+                    if (activeColor === "red" && rollOnBlue.diceValue === 6 && liveState.diceRolled) {
+                        redRolledSix = true;
+                        break;
+                    }
+                    // Si Bleu obtient un coup légal avant Rouge, il joue son pion 0 pour débloquer le tour
+                    if (liveState.diceRolled && liveState.legalMoves && liveState.legalMoves.length > 0) {
+                        const chosen = liveState.legalMoves[0];
+                        const waitMove = waitForEvent(blueInfo.socket, "GAME_MOVE_RESULT");
+                        const mAck = await emitAck(actor.socket, "GAME_MOVE_REQUEST", {
+                            roomId: rankedRoomId,
+                            clientId: actor.clientId,
+                            tokenIndex: chosen.tokenIndex,
+                            targetPosition: chosen.to
+                        });
+                        assert.strictEqual(mAck.ok, true);
+                        const moveEvt = await waitMove;
+                        assert.ok(moveEvt.seq > lastSeq);
+                        lastSeq = moveEvt.seq;
+                        liveState = moveEvt.state;
+                    }
+                }
+                assert.strictEqual(redRolledSix, true, "Rouge doit finir par obtenir un 6 en 1v1 classé");
+
+                // Rouge déplace son pion 0 hors de la base (from: -1 -> to: 0)
+                const blueWaitMove = waitForEvent(blueInfo.socket, "GAME_MOVE_RESULT");
+                const redMoveAck = await emitAck(redInfo.socket, "GAME_MOVE_REQUEST", {
+                    roomId: rankedRoomId,
+                    clientId: redInfo.clientId,
+                    tokenIndex: 0,
+                    targetPosition: 0
+                });
+                assert.strictEqual(redMoveAck.ok, true);
+
+                const moveOnBlue = await blueWaitMove;
+                assert.ok(moveOnBlue.seq > lastSeq);
+                assert.strictEqual(moveOnBlue.lastAction.type, "move");
+                assert.strictEqual(moveOnBlue.lastAction.color, "red");
+                assert.strictEqual(moveOnBlue.lastAction.pawnIndex, 0);
+                assert.strictEqual(moveOnBlue.lastAction.from, -1);
+                assert.strictEqual(moveOnBlue.lastAction.to, 0);
+                assert.strictEqual(moveOnBlue.lastAction.steps, 1);
+
+                // Vérifie que l'état reçu par Bleu place red-0 à position 0 (sur piste, hors base)
+                const redPawnOnBlue = moveOnBlue.state.tokens.find(t => t.id === "red-0");
+                assert.ok(redPawnOnBlue);
+                assert.strictEqual(redPawnOnBlue.position, 0);
+                assert.strictEqual(redPawnOnBlue.state, TOKEN_STATE.TRACK);
+
+                // Vérifie le mapping géométrique exact côté client (case [6, 1] hors base [1..4, 1..4])
+                const gridCell = RING[(PLAYERS.red.offset + redPawnOnBlue.position) % RING.length];
+                assert.deepStrictEqual(gridCell, [6, 1]);
+                assert.ok(gridCell[0] >= 5 || gridCell[1] >= 5, "Le pion rouge doit être mappé hors de sa base");
+
+                // Vérifie que ROOM_RESYNC sur Bleu renvoie exactement le même seq et la même position
+                const resyncBlue = await emitAck(blueInfo.socket, "ROOM_RESYNC", {
+                    roomId: rankedRoomId,
+                    clientId: blueInfo.clientId,
+                    playerToken: blueInfo.playerToken
+                });
+                assert.strictEqual(resyncBlue.ok, true);
+                assert.strictEqual(resyncBlue.seq, moveOnBlue.seq);
+                assert.strictEqual(resyncBlue.state.tokens.find(t => t.id === "red-0").position, 0);
+
+                // Nettoyage propre de la partie classée
+                await emitAck(blueInfo.socket, "ROOM_LEAVE", {
+                    roomId: rankedRoomId,
+                    clientId: blueInfo.clientId
+                });
+            } finally {
+                if (hadLb && prevLb !== null) {
+                    fs.writeFileSync(lbPath, prevLb, "utf8");
+                } else if (fs.existsSync(lbPath)) {
+                    fs.unlinkSync(lbPath);
+                }
+            }
         });
 
         console.log("\n✓ " + passed + " tests E2E réussis, 0 échec(s).");

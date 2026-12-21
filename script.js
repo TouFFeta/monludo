@@ -919,10 +919,11 @@ function updatePlayerPanel() {
         }
     }
 
+    const activeOrder = turnOrderForState(gameState);
     playerRows.forEach(row => {
         const rowColor = row.dataset.color;
         if (!rowColor || !PLAYERS[rowColor]) return;
-        row.hidden = !enLigne && !turnOrderForState(gameState).includes(rowColor);
+        row.hidden = !activeOrder.includes(rowColor);
 
         row.classList.toggle("active-player", rowColor === color && !gameState.winner);
 
@@ -986,8 +987,7 @@ function updatePlayerPanel() {
     });
     const playersCount = document.querySelector(".players-card-heading span");
     if (playersCount) {
-        playersCount.textContent = (enLigne ? PLAYER_ORDER.length : turnOrderForState(gameState).length)
-            + " maisons";
+        playersCount.textContent = activeOrder.length + " maisons";
     }
     if (typeof updateTurnTimerBars === "function") updateTurnTimerBars();
 }
@@ -1422,6 +1422,7 @@ function renderTokens() {
     });
 
     updateLegalMoveHighlights();
+    syncBoard3D();
 }
 
 
@@ -1649,24 +1650,29 @@ function animateTokenBody(color, tokenIndex, className, duration) {
    ============================================================ */
 
 function updateLegalMoveHighlights() {
-    if (!ludoBoard) return;
+    if (!ludoBoard) {
+        syncBoard3D();
+        return;
+    }
     ludoBoard.querySelectorAll(".game-token").forEach(el => el.classList.remove("legal-move"));
     ludoBoard.querySelectorAll(".has-legal-move").forEach(el => el.classList.remove("has-legal-move"));
-    if (!gameState.diceRolled || gameState.winner) return;
 
-    const color = currentPlayerColor();
-    if (!estPartieLocale() && color !== onlineSession.myColor) return;
-    gameState.legalMoves.forEach(move => {
-        const element = ludoBoard.querySelector(
-            '.game-token[data-color="' + color + '"][data-token-index="' + move.tokenIndex + '"]'
-        );
-        if (element) {
-            element.classList.add("legal-move");
-            if (element.parentElement) element.parentElement.classList.add("has-legal-move");
-            const homeZone = element.closest ? element.closest(".home-zone") : null;
-            if (homeZone) homeZone.classList.add("has-legal-move");
+    if (gameState && gameState.diceRolled && !gameState.winner) {
+        const color = currentPlayerColor();
+        if (estPartieLocale() || color === onlineSession.myColor) {
+            gameState.legalMoves.forEach(move => {
+                const element = ludoBoard.querySelector(
+                    '.game-token[data-color="' + color + '"][data-token-index="' + move.tokenIndex + '"]'
+                );
+                if (element) {
+                    element.classList.add("legal-move");
+                    if (element.parentElement) element.parentElement.classList.add("has-legal-move");
+                    const homeZone = element.closest ? element.closest(".home-zone") : null;
+                    if (homeZone) homeZone.classList.add("has-legal-move");
+                }
+            });
         }
-    });
+    }
     syncBoard3D();
 }
 
@@ -1755,11 +1761,11 @@ async function animateTokenMovement(token, fromPosition, toPosition, idPartie) {
     if (fromPosition === -1) {
         jouerSonAudio("playTokenExit", activeSkinId);
         const before = captureTokenRects();
-        setTokenPosition(token, 0);
-        renderTokens();
         if (window.LudoBoard3D && window.LudoBoard3D.isReady()) {
             window.LudoBoard3D.animateStep(token.color, token.tokenIndex, -1, 0, BASE_EXIT_MS);
         }
+        setTokenPosition(token, 0);
+        renderTokens();
         playFlip(before, BASE_EXIT_MS);
         emettreTrajectoirePion(token, before.get(token.id));
         animateTokenBody(token.color, token.tokenIndex, "exiting-base", BASE_EXIT_MS);
@@ -1781,11 +1787,11 @@ async function animateTokenMovement(token, fromPosition, toPosition, idPartie) {
         if (!partieActive(idPartie)) return;
         jouerSonAudio("playTokenStep", 0, activeSkinId);
         const before = captureTokenRects();
-        setTokenPosition(token, position);
-        renderTokens();
         if (window.LudoBoard3D && window.LudoBoard3D.isReady()) {
             window.LudoBoard3D.animateStep(token.color, token.tokenIndex, prevPos, position, MOVE_STEP_MS);
         }
+        setTokenPosition(token, position);
+        renderTokens();
         playFlip(before, MOVE_STEP_MS);
         emettreTrajectoirePion(token, before.get(token.id));
         animateTokenBody(token.color, token.tokenIndex, "hopping", MOVE_STEP_MS);
@@ -2947,14 +2953,26 @@ function showGameScreen(modeId) {
         if (restartButton) restartButton.hidden = false;
         if (newGameButton) newGameButton.hidden = false;
         if (typeof actualiserEmoteBar === "function") actualiserEmoteBar();
+        if (typeof updateNetworkStatusUI === "function") updateNetworkStatusUI("hidden");
         recommencerPartie();
     } else {
         MATCH_CONFIG.gameMode = "online";
         if (restartButton) restartButton.hidden = true;
         if (newGameButton) newGameButton.hidden = true;
         if (typeof actualiserEmoteBar === "function") actualiserEmoteBar();
+        if (typeof updateNetworkStatusUI === "function") {
+            updateNetworkStatusUI(
+                navigator.onLine === false
+                    ? "offline"
+                    : (onlineSession.socket && onlineSession.socket.connected ? "online" : "reconnecting")
+            );
+        }
     }
     if (typeof initBoard3DIfNeeded === "function") initBoard3DIfNeeded();
+    if (window.LudoBoard3D && typeof window.LudoBoard3D.resume === "function") {
+        window.LudoBoard3D.resume();
+    }
+    if (typeof initMobileSideDrawer === "function") initMobileSideDrawer();
     window.scrollTo({ top: 0, behavior: "instant" });
 }
 
@@ -4892,8 +4910,67 @@ const onlineSession = {
     rankedMatchId: null,
     rankedResult: null,
     turnDeadlineAt: null,
-    turnDurationMs: 30000
+    turnDurationMs: 30000,
+    lastProcessedSeq: -1,
+    actionQueue: [],
+    isProcessingQueue: false,
+    moveWatchdogTimer: null,
+    resyncInFlight: false,
+    networkState: "idle"
 };
+
+let onlineVisibilityBound = false;
+
+function updateNetworkStatusUI(state) {
+    const pill = document.getElementById("networkStatusPill");
+    if (!pill) return;
+    if (state === "hidden" || estPartieLocale() || !onlineSession.active) {
+        pill.hidden = true;
+        pill.dataset.netState = "idle";
+        onlineSession.networkState = "idle";
+        return;
+    }
+    const next = state || (navigator.onLine === false
+        ? "offline"
+        : (onlineSession.socket && onlineSession.socket.connected ? "online" : "reconnecting"));
+    onlineSession.networkState = next;
+    pill.hidden = false;
+    pill.dataset.netState = next;
+    const textEl = pill.querySelector(".net-status-label");
+    if (textEl) {
+        textEl.textContent = next === "offline"
+            ? "Hors ligne"
+            : (next === "reconnecting" ? "Reconnexion…" : "En ligne");
+    }
+    pill.setAttribute("aria-label", next === "offline"
+        ? "Statut réseau : hors ligne"
+        : (next === "reconnecting" ? "Statut réseau : reconnexion en cours" : "Statut réseau : connexion stable"));
+}
+
+function initMobileSideDrawer() {
+    const sidebar = document.querySelector(".game-sidebar");
+    const playersCard = document.querySelector(".players-card");
+    const historyCard = document.querySelector(".history-card");
+    const tabPlayers = document.getElementById("mobileTabPlayers");
+    const tabHistory = document.getElementById("mobileTabHistory");
+    if (!sidebar || !tabPlayers || !tabHistory || !playersCard || !historyCard) return;
+
+    const applyTab = (tab) => {
+        const activeTab = tab === "history" ? "history" : "players";
+        sidebar.dataset.mobileTab = activeTab;
+        tabPlayers.classList.toggle("is-active", activeTab === "players");
+        tabHistory.classList.toggle("is-active", activeTab === "history");
+        tabPlayers.setAttribute("aria-selected", String(activeTab === "players"));
+        tabHistory.setAttribute("aria-selected", String(activeTab === "history"));
+    };
+
+    if (!sidebar.dataset.mobileTabsBound) {
+        sidebar.dataset.mobileTabsBound = "true";
+        tabPlayers.addEventListener("click", () => applyTab("players"));
+        tabHistory.addEventListener("click", () => applyTab("history"));
+    }
+    applyTab(sidebar.dataset.mobileTab || "players");
+}
 
 let onlineTurnTimerInterval = null;
 const TURN_TIMER_URGENT_MS = 8000;
@@ -5513,9 +5590,34 @@ function assurerSocketEnLigne(options = {}) {
         return onlineSession.socket;
     }
 
-    const socket = window.io();
+    const socket = window.io({
+        transports: ["websocket", "polling"],
+        upgrade: true,
+        reconnection: true,
+        reconnectionAttempts: 12,
+        reconnectionDelay: 500,
+        reconnectionDelayMax: 3000
+    });
     onlineSession.socket = socket;
     if (!quiet) demarrerAttenteServeur();
+
+    if (!onlineVisibilityBound && typeof document !== "undefined") {
+        onlineVisibilityBound = true;
+        document.addEventListener("visibilitychange", () => {
+            if (!document.hidden && onlineSession.active && onlineSession.roomId) {
+                demanderResyncEnLigne();
+            }
+        });
+        window.addEventListener("online", () => {
+            if (onlineSession.active) {
+                updateNetworkStatusUI(onlineSession.socket && onlineSession.socket.connected ? "online" : "reconnecting");
+                demanderResyncEnLigne();
+            }
+        });
+        window.addEventListener("offline", () => {
+            if (onlineSession.active) updateNetworkStatusUI("offline");
+        });
+    }
 
     socket.on("ONLINE_COUNT", (payload) => {
         if (payload && Number.isFinite(Number(payload.count)) && typeof updateOnlineCountBadge === "function") {
@@ -5525,15 +5627,39 @@ function assurerSocketEnLigne(options = {}) {
 
     socket.on("connect", () => {
         arreterAttenteServeur();
+        updateNetworkStatusUI("online");
         if (playerProfile && playerProfile.creatorProof) {
             socket.emit("CREATOR_CHECK_PROOF", { creatorProof: playerProfile.creatorProof }, (res) => {
                 if (res && res.ok) applyCreatorStatus(Boolean(res.isCreator), playerProfile.creatorProof);
             });
         }
+        if (onlineSession.active && onlineSession.roomId) {
+            demanderResyncEnLigne();
+        }
     });
+
+    socket.on("disconnect", () => {
+        updateNetworkStatusUI(navigator.onLine === false ? "offline" : "reconnecting");
+    });
+
+    if (socket.io && typeof socket.io.on === "function") {
+        socket.io.on("reconnect_attempt", () => {
+            updateNetworkStatusUI("reconnecting");
+        });
+        socket.io.on("reconnect", () => {
+            updateNetworkStatusUI("online");
+            if (onlineSession.active && onlineSession.roomId) {
+                demanderResyncEnLigne();
+            }
+        });
+        socket.io.on("reconnect_failed", () => {
+            updateNetworkStatusUI(navigator.onLine === false ? "offline" : "reconnecting");
+        });
+    }
 
     socket.on("connect_error", () => {
         arreterAttenteServeur();
+        updateNetworkStatusUI(navigator.onLine === false ? "offline" : "reconnecting");
     });
 
     socket.on("CREATOR_STATUS_UPDATED", (room) => {
@@ -5667,7 +5793,7 @@ function assurerSocketEnLigne(options = {}) {
         if (payload.series !== undefined) onlineSession.series = payload.series;
         else if (payload.room && payload.room.series !== undefined) onlineSession.series = payload.room.series;
         if (payload.spectatorCount !== undefined) onlineSession.spectatorCount = Math.max(0, Number(payload.spectatorCount) || 0);
-        demarrerInterfaceEnLigne(payload.room, payload.state);
+        demarrerInterfaceEnLigne(payload.room, payload.state, Number.isInteger(payload.seq) ? payload.seq : 0);
         applyOnlineTurnTimer(
             payload.turnDeadlineAt || (payload.room && payload.room.turnDeadlineAt) || null,
             payload.turnDurationMs || (payload.room && payload.room.turnDurationMs) || 30000
@@ -5702,12 +5828,16 @@ function assurerSocketEnLigne(options = {}) {
             actualiserRosterSkins(onlineSession.players);
         }
         if (payload.status === "playing" && payload.state) {
-            demarrerInterfaceEnLigne(payload.room, payload.state);
-            applyOnlineTurnTimer(
-                payload.turnDeadlineAt || (payload.room && payload.room.turnDeadlineAt) || null,
-                payload.turnDurationMs || (payload.room && payload.room.turnDurationMs) || 30000
-            );
-            showToast("Partie resynchronisée.");
+            if (onlineSession.active && gameState) {
+                reconcilierEtatEnLigne(payload, { showResyncToast: true });
+            } else {
+                demarrerInterfaceEnLigne(payload.room, payload.state, Number.isInteger(payload.seq) ? payload.seq : 0);
+                applyOnlineTurnTimer(
+                    payload.turnDeadlineAt || (payload.room && payload.room.turnDeadlineAt) || null,
+                    payload.turnDurationMs || (payload.room && payload.room.turnDurationMs) || 30000
+                );
+                showToast("Partie resynchronisée.");
+            }
         } else if (payload.room) {
             onlineSession.players = payload.room.players || [];
             ouvrirLobbyEnLigne();
@@ -5717,14 +5847,14 @@ function assurerSocketEnLigne(options = {}) {
     socket.on("GAME_ROLL_RESULT", (payload) => {
         if (!payload || payload.roomId !== onlineSession.roomId || !onlineSession.active) return;
         applyOnlineTurnTimer(payload.turnDeadlineAt || null, payload.turnDurationMs || 30000);
-        appliquerResultatRollServeur(payload);
+        enfilerActionServeur("roll", payload);
     });
 
     socket.on("GAME_MOVE_RESULT", (payload) => {
         if (!payload || payload.roomId !== onlineSession.roomId || !onlineSession.active) return;
         if (payload.series !== undefined) onlineSession.series = payload.series;
         applyOnlineTurnTimer(payload.turnDeadlineAt || null, payload.turnDurationMs || 30000);
-        appliquerResultatMoveServeur(payload);
+        enfilerActionServeur("move", payload);
     });
 
     socket.on("TURN_TIMEOUT_ACTION", (payload) => {
@@ -5768,6 +5898,9 @@ function assurerSocketEnLigne(options = {}) {
     socket.on("GAME_FINISHED_FORFEIT", (payload) => {
         if (!payload || payload.roomId !== onlineSession.roomId || !onlineSession.active) return;
         clearOnlineTurnTimer();
+        clearOnlineMoveWatchdog();
+        onlineSession.actionQueue.length = 0;
+        onlineSession.isProcessingQueue = false;
         if (gameState) gameState.winner = payload.winnerColor;
         terminerPartie(payload.winnerColor);
         if (payload.reason === "forfeit_leave") {
@@ -5784,12 +5917,175 @@ function assurerSocketEnLigne(options = {}) {
     return socket;
 }
 
-function demarrerInterfaceEnLigne(room, serverState) {
+function clearOnlineMoveWatchdog() {
+    if (onlineSession.moveWatchdogTimer) {
+        clearTimeout(onlineSession.moveWatchdogTimer);
+        onlineSession.moveWatchdogTimer = null;
+    }
+}
+
+function armOnlineMoveWatchdog(idPartie, authoritativeState) {
+    clearOnlineMoveWatchdog();
+    onlineSession.moveWatchdogTimer = setTimeout(() => {
+        onlineSession.moveWatchdogTimer = null;
+        if (!partieActive(idPartie) || !onlineSession.active || !gameState) return;
+        if (authoritativeState) {
+            synchroniserEtatDepuisMoteur(authoritativeState);
+        }
+        gameState.isRolling = false;
+        gameState.isAnimatingMove = false;
+        if (diceButton) {
+            diceButton.removeAttribute("aria-busy");
+            diceButton.classList.remove("is-tap-pending");
+        }
+        renderTokens();
+        updatePlayerPanel();
+        updateActionPanel();
+        updateLegalMoveHighlights();
+    }, 1500);
+}
+
+function reconcilierEtatEnLigne(payload, options = {}) {
+    if (!payload || !payload.state) return;
+    const incomingSeq = Number.isInteger(payload.seq) ? payload.seq : null;
+    if (incomingSeq !== null && incomingSeq <= onlineSession.lastProcessedSeq) {
+        return;
+    }
+    onlineSession.actionQueue.length = 0;
+    onlineSession.isProcessingQueue = false;
+    clearOnlineMoveWatchdog();
+    if (incomingSeq !== null) onlineSession.lastProcessedSeq = incomingSeq;
+    synchroniserEtatDepuisMoteur(payload.state);
+    gameState.isRolling = false;
+    gameState.isAnimatingMove = false;
+    if (diceButton) {
+        diceButton.removeAttribute("aria-busy");
+        diceButton.classList.remove("is-tap-pending");
+    }
+    syncDisplayedDie(gameState.diceValue || 1, {
+        isReset: !gameState.diceValue,
+        updateLastBadge: true,
+        ownerColor: currentPlayerColor()
+    });
+    renderTokens();
+    if (window.LudoBoard3D && window.LudoBoard3D.isReady()) {
+        window.LudoBoard3D.syncState(gameState, { snap: true });
+    }
+    updatePlayerPanel();
+    updateActionPanel();
+    updateLegalMoveHighlights();
+    applyOnlineTurnTimer(
+        payload.turnDeadlineAt || (payload.room && payload.room.turnDeadlineAt) || null,
+        payload.turnDurationMs || (payload.room && payload.room.turnDurationMs) || 30000
+    );
+    if (options.showResyncToast) showToast("Partie resynchronisée.");
+    if (gameState.winner) terminerPartie(gameState.winner);
+}
+
+function demanderResyncEnLigne() {
+    if (!onlineSession.active || !onlineSession.roomId || onlineSession.resyncInFlight) return;
+    const sock = onlineSession.socket;
+    if (!sock) return;
+    if (!sock.connected) {
+        updateNetworkStatusUI(navigator.onLine === false ? "offline" : "reconnecting");
+        sock.connect();
+        return;
+    }
+    onlineSession.resyncInFlight = true;
+    sock.emit("ROOM_RESYNC", {
+        roomId: onlineSession.roomId,
+        clientId: onlineSession.clientId,
+        playerToken: onlineSession.playerToken
+    }, (res) => {
+        onlineSession.resyncInFlight = false;
+        if (!res || !res.ok) return;
+        if (res.room) {
+            onlineSession.players = res.room.players || onlineSession.players;
+            if (res.room.series !== undefined) onlineSession.series = res.room.series;
+            if (res.room.spectatorCount !== undefined) {
+                onlineSession.spectatorCount = Math.max(0, Number(res.room.spectatorCount) || 0);
+            }
+            actualiserRosterSkins(onlineSession.players);
+        }
+        if (res.status === "playing" && res.state) {
+            reconcilierEtatEnLigne(res, { showResyncToast: false });
+        }
+    });
+}
+
+function enfilerActionServeur(kind, payload) {
+    if (!payload || !onlineSession.active) return;
+    const seq = Number.isInteger(payload.seq) ? payload.seq : null;
+    if (seq !== null) {
+        if (seq <= onlineSession.lastProcessedSeq) return;
+        if (onlineSession.actionQueue.some(item => item.seq === seq)) return;
+    }
+    onlineSession.actionQueue.push({ kind, payload, seq });
+    if (seq !== null) {
+        onlineSession.actionQueue.sort((a, b) => {
+            if (a.seq === null || b.seq === null) return 0;
+            return a.seq - b.seq;
+        });
+    }
+    traiterFileActionsServeur();
+}
+
+async function traiterFileActionsServeur() {
+    if (onlineSession.isProcessingQueue) return;
+    onlineSession.isProcessingQueue = true;
+    const idPartie = partieId;
+    try {
+        while (onlineSession.actionQueue.length > 0) {
+            if (!partieActive(idPartie) || !onlineSession.active) break;
+            const item = onlineSession.actionQueue.shift();
+            if (!item || !item.payload) continue;
+            if (item.seq !== null && item.seq <= onlineSession.lastProcessedSeq) continue;
+
+            armOnlineMoveWatchdog(idPartie, item.payload.state);
+            try {
+                if (item.kind === "roll") {
+                    await appliquerResultatRollServeur(item.payload);
+                } else if (item.kind === "move") {
+                    await appliquerResultatMoveServeur(item.payload);
+                }
+            } finally {
+                clearOnlineMoveWatchdog();
+            }
+
+            if (!partieActive(idPartie) || !onlineSession.active) break;
+            if (item.seq !== null) onlineSession.lastProcessedSeq = item.seq;
+
+            // Réconciliation stricte post-animation : garantit que le plateau 3D reflète 100% l'état serveur
+            if (item.payload.state) {
+                synchroniserEtatDepuisMoteur(item.payload.state);
+            }
+            gameState.isRolling = false;
+            gameState.isAnimatingMove = false;
+            if (diceButton) {
+                diceButton.removeAttribute("aria-busy");
+                diceButton.classList.remove("is-tap-pending");
+            }
+            renderTokens();
+            updatePlayerPanel();
+            updateActionPanel();
+            updateLegalMoveHighlights();
+        }
+    } finally {
+        onlineSession.isProcessingQueue = false;
+        clearOnlineMoveWatchdog();
+    }
+}
+
+function demarrerInterfaceEnLigne(room, serverState, initialSeq = 0) {
     partieId += 1;
     annulerBot();
     stopAutoSix();
     hideWinnerOverlay();
     hideBonusBadge();
+    clearOnlineMoveWatchdog();
+    onlineSession.actionQueue.length = 0;
+    onlineSession.isProcessingQueue = false;
+    onlineSession.lastProcessedSeq = Number.isInteger(initialSeq) ? initialSeq : 0;
 
     onlineSession.active = true;
     onlineSession.status = "playing";
@@ -5833,6 +6129,11 @@ function demarrerInterfaceEnLigne(room, serverState) {
     }
     renderSpectatorUI();
     renderSeriesStatusUI();
+    updateNetworkStatusUI(
+        navigator.onLine === false
+            ? "offline"
+            : (onlineSession.socket && onlineSession.socket.connected ? "online" : "reconnecting")
+    );
     syncDisplayedDie(gameState.diceValue || 1, {
         isReset: !gameState.diceValue,
         updateLastBadge: true,
@@ -5860,10 +6161,12 @@ function demarrerInterfaceEnLigne(room, serverState) {
 
 function envoyerRollEnLigne() {
     if (!onlineSession.socket || !onlineSession.roomId) return;
+    if (gameState.isRolling || gameState.isAnimatingMove || gameState.diceRolled) return;
     gameState.isRolling = true;
     if (diceButton) {
         diceButton.disabled = true;
         diceButton.setAttribute("aria-busy", "true");
+        diceButton.classList.add("is-tap-pending");
     }
     if (diceButtonLabel) diceButtonLabel.textContent = "LANCER...";
     setGameMessage("Envoi du lancer au serveur…");
@@ -5872,6 +6175,7 @@ function envoyerRollEnLigne() {
         roomId: onlineSession.roomId,
         clientId: onlineSession.clientId
     }, (res) => {
+        if (diceButton) diceButton.classList.remove("is-tap-pending");
         if (!res || !res.ok) {
             gameState.isRolling = false;
             if (diceButton) diceButton.removeAttribute("aria-busy");
@@ -5916,7 +6220,10 @@ async function appliquerResultatRollServeur(payload) {
     synchroniserEtatDepuisMoteur(payload.state);
     gameState.isRolling = false;
     recordMatchRoll(color, value);
-    if (diceButton) diceButton.removeAttribute("aria-busy");
+    if (diceButton) {
+        diceButton.removeAttribute("aria-busy");
+        diceButton.classList.remove("is-tap-pending");
+    }
 
     addHistoryEntry(color, "<strong>" + nomCourt(color) + "</strong> obtient un " + value);
     renderTokens();
@@ -6011,7 +6318,7 @@ function rejoindreSalle(roomId, options) {
         renderSeriesStatusUI();
         if (onlineSession.role === "spectator") {
             if (res.room.status === "playing" && res.state) {
-                demarrerInterfaceEnLigne(res.room, res.state);
+                demarrerInterfaceEnLigne(res.room, res.state, Number.isInteger(res.seq) ? res.seq : 0);
                 applyOnlineTurnTimer(res.turnDeadlineAt || null, res.turnDurationMs || 30000);
                 showToast("Mode spectateur activé (lecture seule).");
                 return;
@@ -6059,27 +6366,38 @@ async function appliquerResultatMoveServeur(payload) {
     const color = payload.playerColor;
     const tokenIndex = payload.tokenIndex;
     const targetPosition = payload.targetPosition;
+    const lastAction = payload.lastAction || null;
     const token = getToken(color, tokenIndex);
-    const fromPosition = token ? token.position : null;
+    const fromPosition = (token && typeof token.position === "number")
+        ? token.position
+        : (lastAction && typeof lastAction.from === "number" ? lastAction.from : null);
 
     gameState.isAnimatingMove = true;
     hideBonusBadge();
     updateLegalMoveHighlights();
-
-    if (token && typeof fromPosition === "number" && fromPosition !== targetPosition) {
-        await animateTokenMovement(token, fromPosition, targetPosition, idPartie);
-        if (!partieActive(idPartie)) return;
-    }
 
     const preOnlinePositions = new Map();
     if (gameState && Array.isArray(gameState.tokens)) {
         gameState.tokens.forEach(t => { if (t && t.id) preOnlinePositions.set(t.id, t.position); });
     }
 
+    if (token && typeof fromPosition === "number" && fromPosition !== targetPosition) {
+        await animateTokenMovement(token, fromPosition, targetPosition, idPartie);
+        if (!partieActive(idPartie)) return;
+    }
+
     const events = Array.isArray(payload.events) ? payload.events : [];
     const captureEvent = events.find(e => e.type === "CAPTURE");
-    if (captureEvent && Array.isArray(captureEvent.tokens) && window.LudoBoard3D && window.LudoBoard3D.isReady()) {
-        captureEvent.tokens.forEach(victim => {
+    const captureVictims = (captureEvent && Array.isArray(captureEvent.tokens) && captureEvent.tokens.length)
+        ? captureEvent.tokens
+        : (lastAction && Array.isArray(lastAction.capturedTokens) && lastAction.capturedTokens.length
+            ? lastAction.capturedTokens
+            : (lastAction && lastAction.capturedColor && Number.isInteger(lastAction.capturedPawnIndex)
+                ? [{ color: lastAction.capturedColor, tokenIndex: lastAction.capturedPawnIndex }]
+                : []));
+
+    if (captureVictims.length && window.LudoBoard3D && window.LudoBoard3D.isReady()) {
+        captureVictims.forEach(victim => {
             const vId = victim.color + "-" + victim.tokenIndex;
             const vFrom = preOnlinePositions.has(vId) ? preOnlinePositions.get(vId) : 0;
             window.LudoBoard3D.animateCapture(victim.color, victim.tokenIndex, vFrom, CAPTURE_RETURN_MS, color);
@@ -6090,16 +6408,20 @@ async function appliquerResultatMoveServeur(payload) {
     gameState.isAnimatingMove = false;
     renderTokens();
 
+    if (window.LudoBoard3D && window.LudoBoard3D.isReady() && typeof window.LudoBoard3D.highlightLastArrival === "function") {
+        window.LudoBoard3D.highlightLastArrival(color, tokenIndex, 1200);
+    }
+
     const victoryEvent = events.find(e => e.type === "VICTORY");
-    const bonusEvent   = events.find(e => e.type === "EXTRA_TURN");
+    const bonusEvent   = events.find(e => e.type === "BONUS" || e.type === "EXTRA_TURN");
 
     addHistoryEntry(color, "<strong>" + nomCourt(color) + "</strong> déplace un pion");
-    if (captureEvent && Array.isArray(captureEvent.tokens)) {
-        recordMatchCapture(color, captureEvent.tokens.length);
+    if (captureVictims.length) {
+        recordMatchCapture(color, captureVictims.length);
         declencherHaptique(40);
         jouerSonAudio("playCapture", (skinPourJoueur(color) || {}).skinId || "classic");
         if (token) emettreOndeCapture(token);
-        showToast(nomComplet(color) + " capture " + captureEvent.tokens.length + " pion(s) !");
+        showToast(nomComplet(color) + " capture " + captureVictims.length + " pion(s) !");
     }
 
     if (victoryEvent || gameState.winner) {
@@ -6117,6 +6439,10 @@ async function appliquerResultatMoveServeur(payload) {
 
 function quitterPartieEnLigne() {
     stopAutoSix();
+    clearOnlineMoveWatchdog();
+    onlineSession.actionQueue.length = 0;
+    onlineSession.isProcessingQueue = false;
+    onlineSession.lastProcessedSeq = -1;
     if (onlineSession.socket && onlineSession.roomId) {
         onlineSession.socket.emit("ROOM_LEAVE", {
             roomId: onlineSession.roomId,
@@ -6144,6 +6470,7 @@ function quitterPartieEnLigne() {
     onlineSession.rankedMatchId = null;
     onlineSession.rankedResult = null;
     clearOnlineTurnTimer();
+    updateNetworkStatusUI("hidden");
     actualiserUiRevanche();
     renderSpectatorUI();
     renderSeriesStatusUI();
@@ -7487,7 +7814,9 @@ function setProfileModalMode(mode) {
                 rankedModal.setAttribute("aria-hidden", "true");
             }
             setRankedView("idle");
-            demarrerInterfaceEnLigne(payload.room, payload.state);
+            if (!onlineSession.active || onlineSession.roomId !== payload.roomId) {
+                demarrerInterfaceEnLigne(payload.room, payload.state, payload.seq);
+            }
         }, 1600);
     };
     window.onRankedResult = (payload) => {
