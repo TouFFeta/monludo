@@ -50,6 +50,13 @@ function extractPlayerToken(req) {
 }
 
 const app = express();
+app.disable("x-powered-by");
+app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("X-Frame-Options", "SAMEORIGIN");
+    next();
+});
 app.get("/health", (_req, res) => res.status(200).json({
     ok: true,
     service: "ludo-server",
@@ -103,7 +110,16 @@ app.put("/api/profile", async (req, res) => {
     if (!playerId) {
         return res.status(401).json({ ok: false, error: "INVALID_PLAYER_TOKEN" });
     }
+    const rateKey = playerId || req.ip || "unknown";
+    const rateCheck = profilePutLimiter.check(rateKey);
+    if (!rateCheck.ok) {
+        res.setHeader("Retry-After", String(Math.ceil(rateCheck.retryAfterMs / 1000)));
+        return res.status(429).json({ ok: false, error: "RATE_LIMITED" });
+    }
     const body = req.body || {};
+    if (body.country !== undefined && body.country !== null && !isValidCountry(String(body.country))) {
+        return res.status(400).json({ ok: false, error: "INVALID_COUNTRY" });
+    }
     const verifiedCreator = verifyCreatorProof(body.creatorProof);
     const validation = validateProfileInput(body, { verifiedCreator, strictForbidden: true });
     if (!validation.ok) {
@@ -119,6 +135,8 @@ app.put("/api/profile", async (req, res) => {
 });
 
 app.get("/online-test.html", (_req, res) => res.status(404).end());
+app.use("/assets", express.static(path.join(__dirname, "public", "assets")));
+app.use("/vendor", express.static(path.join(__dirname, "public", "vendor")));
 app.use(express.static(__dirname));
 const httpServer = http.createServer(app);
 
@@ -133,9 +151,69 @@ const gestionnaireRooms = creerGestionnaireDeRooms();
 const roomLocks = new Map();
 const chatMessageTimestamps = new WeakMap();
 const CHAT_COOLDOWN_MS = 800;
+const CHAT_MAX_LENGTH = 180;
+const TURN_DURATION_MS = 30 * 1000;
+const MAX_RANKED_TIMEOUTS = 3;
+const ROOM_CREATE_COOLDOWN_MS = 2000;
+const RANKED_QUEUE_COOLDOWN_MS = 1500;
 const CREATOR_VERIFY_LIMIT = 5;
 const CREATOR_VERIFY_WINDOW_MS = 60 * 1000;
 const creatorVerifyAttempts = new Map();
+
+function createRateLimiter({ windowMs, max }) {
+    const buckets = new Map();
+    return {
+        check(key, now = Date.now()) {
+            const safeKey = String(key || "unknown");
+            const list = (buckets.get(safeKey) || []).filter(ts => now - ts < windowMs);
+            if (list.length >= max) {
+                const oldest = list[0];
+                const retryAfterMs = Math.max(0, windowMs - (now - oldest));
+                buckets.set(safeKey, list);
+                return { ok: false, retryAfterMs, remaining: 0 };
+            }
+            list.push(now);
+            buckets.set(safeKey, list);
+            if (buckets.size > 1500) {
+                for (const [k, v] of buckets.entries()) {
+                    const fresh = v.filter(ts => now - ts < windowMs);
+                    if (fresh.length === 0) buckets.delete(k);
+                    else buckets.set(k, fresh);
+                }
+            }
+            return { ok: true, retryAfterMs: 0, remaining: Math.max(0, max - list.length) };
+        },
+        reset(key) {
+            if (key === undefined) buckets.clear();
+            else buckets.delete(String(key));
+        }
+    };
+}
+
+const profilePutLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 10 });
+const roomCreateLimiter = createRateLimiter({ windowMs: ROOM_CREATE_COOLDOWN_MS, max: 1 });
+const rankedQueueLimiter = createRateLimiter({ windowMs: RANKED_QUEUE_COOLDOWN_MS, max: 1 });
+const chatRateLimiter = createRateLimiter({ windowMs: CHAT_COOLDOWN_MS, max: 1 });
+
+function checkChatRateLimit(rateKey, now = Date.now()) {
+    return chatRateLimiter.check(rateKey, now);
+}
+
+function isValidRoomCode(roomId) {
+    return typeof roomId === "string" && /^[A-Za-z0-9_-]{3,40}$/.test(roomId.trim());
+}
+
+function isValidColor(color) {
+    return typeof color === "string" && PLAYER_ORDER.includes(color);
+}
+
+function isValidPawnIndex(index) {
+    return Number.isInteger(index) && index >= 0 && index <= 3;
+}
+
+function isValidCountry(country) {
+    return typeof country === "string" && /^[A-Za-z]{2}$/.test(country.trim());
+}
 
 function getCreatorSecretCode() {
     return typeof process.env.CREATOR_SECRET_CODE === "string"
@@ -244,6 +322,8 @@ function sanitizeRoomForBroadcast(room) {
         status: room.status,
         isRanked: Boolean(room.isRanked),
         rankedMatchId: room.isRanked ? room.rankedMatchId : null,
+        turnDeadlineAt: room.status === "playing" && room.turnDeadlineAt ? room.turnDeadlineAt : null,
+        turnDurationMs: room.status === "playing" ? (room.turnDurationMs || TURN_DURATION_MS) : null,
         players: room.players.map(p => {
             const verifiedCreator = Boolean(p.isCreator);
             const skin = sanitizeSkinSelection(p.skinId, p.skinFlag, { isCreator: verifiedCreator });
@@ -310,12 +390,240 @@ function nettoyerTexteChat(value) {
         .replace(/[<>]/g, "")
         .replace(/\s+/g, " ")
         .trim()
-        .slice(0, 200);
+        .slice(0, CHAT_MAX_LENGTH);
+}
+
+function clearTurnTimer(room) {
+    if (!room) return;
+    if (room.turnTimer) {
+        clearTimeout(room.turnTimer);
+        room.turnTimer = null;
+    }
+    room.turnDeadlineAt = null;
+}
+
+function scheduleTurnTimer({
+    room,
+    gestionnaireRooms: gm = gestionnaireRooms,
+    emitRoom = null,
+    store = leaderboardStore,
+    roomLocks: locks = roomLocks,
+    randomIntFn = defaultRandomInt,
+    turnDurationMs = TURN_DURATION_MS,
+    nowFn = Date.now,
+    scheduleTimer = true
+}) {
+    if (!room) return null;
+    clearTurnTimer(room);
+    if (room.status !== "playing" || !room.gameState || room.gameState.winner) {
+        return null;
+    }
+    const duration = Number.isFinite(turnDurationMs) && turnDurationMs > 0 ? turnDurationMs : TURN_DURATION_MS;
+    const deadlineAt = nowFn() + duration;
+    room.turnDurationMs = duration;
+    room.turnDeadlineAt = deadlineAt;
+
+    if (scheduleTimer) {
+        const targetRoomId = room.roomId;
+        const timer = setTimeout(() => {
+            handleTurnTimeout({
+                gestionnaireRooms: gm,
+                roomId: targetRoomId,
+                emitRoom: typeof emitRoom === "function" ? emitRoom : (rId, ev, data) => io.to(rId).emit(ev, data),
+                store,
+                roomLocks: locks,
+                randomIntFn,
+                turnDurationMs: duration,
+                nowFn,
+                scheduleTimer: true
+            });
+        }, duration);
+        if (typeof timer.unref === "function") timer.unref();
+        room.turnTimer = timer;
+    }
+    return deadlineAt;
+}
+
+function handleTurnTimeout({
+    gestionnaireRooms: gm = gestionnaireRooms,
+    roomId,
+    emitRoom = null,
+    store = leaderboardStore,
+    roomLocks: locks = roomLocks,
+    randomIntFn = defaultRandomInt,
+    turnDurationMs = TURN_DURATION_MS,
+    nowFn = Date.now,
+    scheduleTimer = false
+}) {
+    const room = gm.getRoom(roomId);
+    if (!room || room.status !== "playing" || !room.gameState || room.gameState.winner) {
+        if (room) clearTurnTimer(room);
+        return { ok: false, skipped: true };
+    }
+    clearTurnTimer(room);
+
+    const activePlayers = getActivePlayerOrder(room.gameState);
+    const activeColor = activePlayers[room.gameState.currentPlayerIndex];
+    const activePlayer = room.players.find(p => p.color === activeColor);
+    if (!activeColor || !activePlayer) {
+        return { ok: false, error: "INVALID_GAME_STATE" };
+    }
+
+    if (!room.turnTimeouts || typeof room.turnTimeouts !== "object") {
+        room.turnTimeouts = {};
+    }
+    const nextTimeoutCount = (room.turnTimeouts[activeColor] || 0) + 1;
+    room.turnTimeouts[activeColor] = nextTimeoutCount;
+
+    if (room.isRanked && !room.rankedSettled && nextTimeoutCount >= MAX_RANKED_TIMEOUTS) {
+        const opponent = room.players.find(p => p.color !== activeColor);
+        if (opponent) {
+            if (typeof emitRoom === "function") {
+                emitRoom(room.roomId, "TURN_TIMEOUT_ACTION", {
+                    roomId: room.roomId,
+                    color: activeColor,
+                    action: "forfeit",
+                    timeouts: nextTimeoutCount,
+                    maxTimeouts: MAX_RANKED_TIMEOUTS
+                });
+            }
+            const settled = settleRankedRoom({
+                room,
+                winnerColor: opponent.color,
+                reason: "forfeit_timeout",
+                store,
+                emitRoom
+            });
+            return {
+                ok: true,
+                action: "forfeit",
+                color: activeColor,
+                winnerColor: opponent.color,
+                timeouts: nextTimeoutCount,
+                settled
+            };
+        }
+    }
+
+    if (!room.gameState.diceRolled) {
+        const rollResult = handleGameRollRequest({
+            gestionnaireRooms: gm,
+            roomId: room.roomId,
+            clientId: activePlayer.clientId,
+            randomIntFn,
+            emitRoom,
+            roomLocks: locks,
+            isAuto: true,
+            turnDurationMs,
+            nowFn,
+            scheduleTimer
+        });
+        if (rollResult.ok && typeof emitRoom === "function") {
+            emitRoom(room.roomId, "TURN_TIMEOUT_ACTION", {
+                roomId: room.roomId,
+                color: activeColor,
+                action: "auto_roll",
+                diceValue: rollResult.diceValue,
+                timeouts: nextTimeoutCount,
+                maxTimeouts: room.isRanked ? MAX_RANKED_TIMEOUTS : null
+            });
+        }
+        return {
+            ok: rollResult.ok,
+            action: "auto_roll",
+            color: activeColor,
+            timeouts: nextTimeoutCount,
+            result: rollResult
+        };
+    }
+
+    const legalMoves = Array.isArray(room.gameState.legalMoves) ? room.gameState.legalMoves : [];
+    const chosenMove = legalMoves[0] || null;
+    const chosenTarget = chosenMove
+        ? (Number.isInteger(chosenMove.to) ? chosenMove.to : chosenMove.targetPosition)
+        : null;
+    if (chosenMove && isValidPawnIndex(chosenMove.tokenIndex) && Number.isInteger(chosenTarget)) {
+        const moveResult = handleGameMoveRequest({
+            gestionnaireRooms: gm,
+            roomId: room.roomId,
+            clientId: activePlayer.clientId,
+            tokenIndex: chosenMove.tokenIndex,
+            targetPosition: chosenTarget,
+            emitRoom,
+            roomLocks: locks,
+            isAuto: true,
+            turnDurationMs,
+            nowFn,
+            scheduleTimer
+        });
+        if (moveResult.ok && typeof emitRoom === "function") {
+            emitRoom(room.roomId, "TURN_TIMEOUT_ACTION", {
+                roomId: room.roomId,
+                color: activeColor,
+                action: "auto_move",
+                tokenIndex: chosenMove.tokenIndex,
+                timeouts: nextTimeoutCount,
+                maxTimeouts: room.isRanked ? MAX_RANKED_TIMEOUTS : null
+            });
+        }
+        return {
+            ok: moveResult.ok,
+            action: "auto_move",
+            color: activeColor,
+            timeouts: nextTimeoutCount,
+            result: moveResult
+        };
+    }
+
+    // Fallback défensif si aucun coup légal n'est présent : avance le tour proprement
+    const nextState = Object.assign({}, room.gameState, {
+        diceRolled: false,
+        diceValue: null,
+        lastRollWasSix: false,
+        legalMoves: [],
+        currentPlayerIndex: (room.gameState.currentPlayerIndex + 1) % activePlayers.length
+    });
+    room.gameState = nextState;
+    const deadlineAt = scheduleTurnTimer({
+        room,
+        gestionnaireRooms: gm,
+        emitRoom,
+        store,
+        roomLocks: locks,
+        randomIntFn,
+        turnDurationMs,
+        nowFn,
+        scheduleTimer
+    });
+    if (typeof emitRoom === "function") {
+        emitRoom(room.roomId, "TURN_TIMEOUT_ACTION", {
+            roomId: room.roomId,
+            color: activeColor,
+            action: "auto_pass",
+            timeouts: nextTimeoutCount,
+            turnDeadlineAt: deadlineAt,
+            turnDurationMs: room.turnDurationMs
+        });
+        emitRoom(room.roomId, "STATE_RESYNC_AFTER_RECONNECT", {
+            roomId: room.roomId,
+            status: room.status,
+            room: sanitizeRoomForBroadcast(room),
+            state: room.gameState,
+            turnDeadlineAt: deadlineAt,
+            turnDurationMs: room.turnDurationMs,
+            currentPlayerIndex: room.gameState.currentPlayerIndex,
+            diceRolled: false,
+            diceValue: null
+        });
+    }
+    return { ok: true, action: "auto_pass", color: activeColor, timeouts: nextTimeoutCount };
 }
 
 function expirerRoomsAttente() {
     const expiredRoomIds = gestionnaireRooms.expireWaitingRooms();
     expiredRoomIds.forEach(roomId => {
+        const room = gestionnaireRooms.getRoom(roomId);
+        if (room) clearTurnTimer(room);
         io.to(roomId).emit("ROOM_EXPIRED", { roomId: roomId });
         io.in(roomId).socketsLeave(roomId);
         roomLocks.delete(roomId);
@@ -358,6 +666,7 @@ function settleRankedRoom({ room, winnerColor, reason = "victory", store = leade
     if (room.gameState && !room.gameState.winner) {
         room.gameState.winner = winnerColor;
     }
+    clearTurnTimer(room);
     clearAllRankedForfeitTimersForRoom(room.roomId);
 
     function emitRankedOutcome(outcome) {
@@ -510,10 +819,19 @@ function tryProcessRankedQueue(now = Date.now()) {
         entryB.socket.data.roomId = room.roomId;
         entryB.socket.data.clientId = playerBlue.clientId;
 
+        room.turnTimeouts = {};
+        const turnDeadlineAt = scheduleTurnTimer({
+            room,
+            gestionnaireRooms,
+            emitRoom: (rId, ev, data) => io.to(rId).emit(ev, data),
+            scheduleTimer: true
+        });
         const vue = sanitizeRoomForBroadcast(room);
         entryA.socket.emit("RANKED_MATCH_FOUND", {
             roomId: room.roomId,
             rankedMatchId: room.rankedMatchId,
+            turnDeadlineAt,
+            turnDurationMs: room.turnDurationMs,
             you: sanitizeSelfPlayer(playerRed, { includeToken: true }),
             opponent: {
                 pseudo: playerBlue.name,
@@ -528,6 +846,8 @@ function tryProcessRankedQueue(now = Date.now()) {
         entryB.socket.emit("RANKED_MATCH_FOUND", {
             roomId: room.roomId,
             rankedMatchId: room.rankedMatchId,
+            turnDeadlineAt,
+            turnDurationMs: room.turnDurationMs,
             you: sanitizeSelfPlayer(playerBlue, { includeToken: true }),
             opponent: {
                 pseudo: playerRed.name,
@@ -560,14 +880,18 @@ function handleGameRollRequest({
     socket = null,
     randomIntFn = defaultRandomInt,
     emitRoom = null,
-    roomLocks = new Map()
+    roomLocks = new Map(),
+    isAuto = false,
+    turnDurationMs = TURN_DURATION_MS,
+    nowFn = Date.now,
+    scheduleTimer = true
 }) {
     const room = gestionnaireRooms.getRoom(roomId);
     if (!room) return { ok: false, error: "ROOM_NOT_FOUND" };
 
     const player = getPlayerInRoom(room, clientId);
     if (!player) return { ok: false, error: "PLAYER_NOT_IN_ROOM" };
-    if (!verifySocketSession({ room, clientId, player, socket })) {
+    if (!isAuto && !verifySocketSession({ room, clientId, player, socket })) {
         return { ok: false, error: "UNAUTHORIZED" };
     }
     if (room.status !== "playing") return { ok: false, error: "GAME_NOT_STARTED" };
@@ -579,7 +903,7 @@ function handleGameRollRequest({
         return { ok: false, error: "INVALID_GAME_STATE" };
     }
     if (roomLocks.has(roomId)) return { ok: false, error: "ROLL_IN_PROGRESS" };
-    if (!player.connected) return { ok: false, error: "PLAYER_DISCONNECTED" };
+    if (!isAuto && !player.connected) return { ok: false, error: "PLAYER_DISCONNECTED" };
 
     const activeColor = activePlayers[room.gameState.currentPlayerIndex];
     if (player.color !== activeColor) {
@@ -596,19 +920,48 @@ function handleGameRollRequest({
         }
 
         room.gameState = result.state;
+        if (!isAuto) {
+            if (!room.turnTimeouts || typeof room.turnTimeouts !== "object") room.turnTimeouts = {};
+            room.turnTimeouts[activeColor] = 0;
+        }
+        const turnDeadlineAt = result.state && result.state.winner
+            ? (clearTurnTimer(room), null)
+            : scheduleTurnTimer({
+                room,
+                gestionnaireRooms,
+                emitRoom,
+                roomLocks,
+                randomIntFn,
+                turnDurationMs,
+                nowFn,
+                scheduleTimer
+            });
+
         const payload = {
             roomId: room.roomId,
             state: result.state,
             events: result.events,
             diceValue: diceValue,
-            playerColor: activeColor
+            playerColor: activeColor,
+            turnDeadlineAt,
+            turnDurationMs: room.turnDurationMs || TURN_DURATION_MS,
+            isAuto: Boolean(isAuto)
         };
 
         if (typeof emitRoom === "function") {
             emitRoom(room.roomId, "GAME_ROLL_RESULT", payload);
         }
 
-        return { ok: true, roomId: room.roomId, state: result.state, events: result.events, diceValue: diceValue, playerColor: activeColor };
+        return {
+            ok: true,
+            roomId: room.roomId,
+            state: result.state,
+            events: result.events,
+            diceValue: diceValue,
+            playerColor: activeColor,
+            turnDeadlineAt,
+            turnDurationMs: room.turnDurationMs || TURN_DURATION_MS
+        };
     } catch (error) {
         return { ok: false, error: "INVALID_GAME_STATE", details: error.message };
     } finally {
@@ -624,14 +977,18 @@ function handleGameMoveRequest({
     tokenIndex,
     targetPosition,
     emitRoom = null,
-    roomLocks = new Map()
+    roomLocks = new Map(),
+    isAuto = false,
+    turnDurationMs = TURN_DURATION_MS,
+    nowFn = Date.now,
+    scheduleTimer = true
 }) {
     const room = gestionnaireRooms.getRoom(roomId);
     if (!room) return { ok: false, error: "ROOM_NOT_FOUND" };
 
     const player = getPlayerInRoom(room, clientId);
     if (!player) return { ok: false, error: "PLAYER_NOT_IN_ROOM" };
-    if (!verifySocketSession({ room, clientId, player, socket })) {
+    if (!isAuto && !verifySocketSession({ room, clientId, player, socket })) {
         return { ok: false, error: "UNAUTHORIZED" };
     }
     if (room.status !== "playing") return { ok: false, error: "GAME_NOT_STARTED" };
@@ -643,7 +1000,7 @@ function handleGameMoveRequest({
         return { ok: false, error: "INVALID_GAME_STATE" };
     }
     if (roomLocks.has(roomId)) return { ok: false, error: "MOVE_IN_PROGRESS" };
-    if (!player.connected) return { ok: false, error: "PLAYER_DISCONNECTED" };
+    if (!isAuto && !player.connected) return { ok: false, error: "PLAYER_DISCONNECTED" };
 
     const activeColor = activePlayers[room.gameState.currentPlayerIndex];
     if (player.color !== activeColor) {
@@ -654,7 +1011,7 @@ function handleGameMoveRequest({
         || room.gameState.diceRolled !== true) {
         return { ok: false, error: "NO_PENDING_ROLL" };
     }
-    if (!Number.isInteger(tokenIndex) || tokenIndex < 0 || tokenIndex > 3) {
+    if (!isValidPawnIndex(tokenIndex)) {
         return { ok: false, error: "TOKEN_NOT_FOUND" };
     }
     if (!Number.isInteger(targetPosition)) {
@@ -675,13 +1032,32 @@ function handleGameMoveRequest({
         }
 
         room.gameState = result.state;
+        if (!isAuto) {
+            if (!room.turnTimeouts || typeof room.turnTimeouts !== "object") room.turnTimeouts = {};
+            room.turnTimeouts[player.color] = 0;
+        }
+        const turnDeadlineAt = result.state && result.state.winner
+            ? (clearTurnTimer(room), null)
+            : scheduleTurnTimer({
+                room,
+                gestionnaireRooms,
+                emitRoom,
+                roomLocks,
+                turnDurationMs,
+                nowFn,
+                scheduleTimer
+            });
+
         const payload = {
             roomId: room.roomId,
             state: result.state,
             events: result.events,
             playerColor: player.color,
             tokenIndex: tokenIndex,
-            targetPosition: targetPosition
+            targetPosition: targetPosition,
+            turnDeadlineAt,
+            turnDurationMs: room.turnDurationMs || TURN_DURATION_MS,
+            isAuto: Boolean(isAuto)
         };
 
         if (typeof emitRoom === "function") {
@@ -704,7 +1080,9 @@ function handleGameMoveRequest({
             events: result.events,
             playerColor: player.color,
             tokenIndex: tokenIndex,
-            targetPosition: targetPosition
+            targetPosition: targetPosition,
+            turnDeadlineAt,
+            turnDurationMs: room.turnDurationMs || TURN_DURATION_MS
         };
     } catch (error) {
         return { ok: false, error: "INVALID_GAME_STATE", details: error.message };
@@ -799,6 +1177,15 @@ function handleGameStartRequest({
         const resultat = gestionnaireRooms.startGame(roomId, clientId);
         if (!resultat.ok) return resultat;
 
+        resultat.room.turnTimeouts = {};
+        scheduleTurnTimer({
+            room: resultat.room,
+            gestionnaireRooms,
+            emitRoom,
+            roomLocks,
+            scheduleTimer: true
+        });
+
         const vue = sanitizeRoomForBroadcast(resultat.room);
         const payloadPartie = versVueClientPartie(resultat.room);
         if (typeof emitRoom === "function") {
@@ -809,6 +1196,8 @@ function handleGameStartRequest({
             ok: true,
             room: vue,
             state: resultat.state,
+            turnDeadlineAt: resultat.room.turnDeadlineAt,
+            turnDurationMs: resultat.room.turnDurationMs,
             you: sanitizeSelfPlayer(resultat.player)
         };
     } finally {
@@ -848,6 +1237,10 @@ function handleRoomLeaveRequest({
     const resultat = gestionnaireRooms.leaveRoom(roomId, clientId);
     if (!resultat.ok) return resultat;
 
+    if (resultat.room.players.length === 0 || resultat.room.status !== "playing") {
+        clearTurnTimer(resultat.room);
+    }
+
     if (typeof emitRoom === "function") {
         emitRoom(roomId, "PLAYER_LEFT", sanitizeRoomForBroadcast(resultat.room));
         if (resultat.room.players.length > 0 && resultat.room.gameState && resultat.room.gameState.winner) {
@@ -880,6 +1273,17 @@ function handleGameRematchRequest({
     try {
         const resultat = gestionnaireRooms.requestRematch(roomId, clientId);
         if (!resultat.ok) return resultat;
+
+        if (resultat.reset) {
+            resultat.room.turnTimeouts = {};
+            scheduleTurnTimer({
+                room: resultat.room,
+                gestionnaireRooms,
+                emitRoom,
+                roomLocks,
+                scheduleTimer: true
+            });
+        }
 
         if (typeof emitRoom === "function") {
             emitRoom(room.roomId, "GAME_REMATCH_UPDATE", resultat.rematch);
@@ -932,6 +1336,8 @@ function handleRoomReconnect({
         room: vue,
         you: sanitizeSelfPlayer(player),
         state: room.gameState,
+        turnDeadlineAt: room.status === "playing" ? (room.turnDeadlineAt || null) : null,
+        turnDurationMs: room.status === "playing" ? (room.turnDurationMs || TURN_DURATION_MS) : null,
         currentPlayerIndex: room.gameState ? room.gameState.currentPlayerIndex : null,
         diceRolled: room.gameState ? Boolean(room.gameState.diceRolled) : false,
         diceValue: room.gameState ? room.gameState.diceValue : null
@@ -961,7 +1367,9 @@ function versVueClientPartie(room) {
     return {
         room: vue,
         state: room.gameState,
-        players: vue.players
+        players: vue.players,
+        turnDeadlineAt: room.turnDeadlineAt || null,
+        turnDurationMs: room.turnDurationMs || TURN_DURATION_MS
     };
 }
 
@@ -1009,6 +1417,11 @@ io.on("connection", (socket) => {
             ? payload.playerToken.trim()
             : crypto.randomBytes(24).toString("hex");
         const playerId = derivePlayerId(rawToken);
+        const queueKey = (socket.id || "") + ":" + (playerId || "");
+        if (!rankedQueueLimiter.check(socket.id, now).ok || !rankedQueueLimiter.check(queueKey, now).ok) {
+            if (callback) callback({ ok: false, error: "RATE_LIMITED" });
+            return;
+        }
         const verifiedCreator = verifyCreatorProof(payload && payload.creatorProof);
         const pseudo = sanitizeRankedPseudo(payload && payload.pseudo);
         const country = sanitizeRankedCountry(payload && payload.country);
@@ -1081,7 +1494,12 @@ io.on("connection", (socket) => {
         expirerRoomsAttente();
         const clientId = payload && payload.clientId;
         const name = payload && payload.name;
-        if (!clientId) return callback({ ok: false, error: "CLIENT_ID_REQUIRED" });
+        if (!clientId || typeof clientId !== "string" || clientId.length > 80) {
+            return callback({ ok: false, error: "CLIENT_ID_REQUIRED" });
+        }
+        if (!roomCreateLimiter.check(socket.id).ok) {
+            return callback({ ok: false, error: "RATE_LIMITED" });
+        }
 
         // Ignore tout isCreator brut envoyé par le client : seul creatorProof signé fait foi
         const verifiedCreator = verifyCreatorProof(payload && payload.creatorProof);
@@ -1107,6 +1525,7 @@ io.on("connection", (socket) => {
         expirerRoomsAttente();
         const { roomId, clientId, name, playerToken } = payload || {};
         if (!roomId || !clientId) return callback({ ok: false, error: "MISSING_FIELDS" });
+        if (!isValidRoomCode(roomId)) return callback({ ok: false, error: "INVALID_ROOM_CODE" });
 
         const verifiedCreator = verifyCreatorProof(payload && payload.creatorProof);
         const skin = sanitizeSkinSelection(payload && payload.skinId, payload && payload.skinFlag, { isCreator: verifiedCreator });
@@ -1275,13 +1694,17 @@ io.on("connection", (socket) => {
             emitRoom: (targetRoomId, eventName, eventPayload) => io.to(targetRoomId).emit(eventName, eventPayload)
         });
 
-        if (callback) callback(resultat.ok ? { ok: true, roomId: resultat.roomId, state: resultat.state, events: resultat.events, diceValue: resultat.diceValue, playerColor: resultat.playerColor } : { ok: false, error: resultat.error });
+        if (callback) callback(resultat.ok ? { ok: true, roomId: resultat.roomId, state: resultat.state, events: resultat.events, diceValue: resultat.diceValue, playerColor: resultat.playerColor, turnDeadlineAt: resultat.turnDeadlineAt, turnDurationMs: resultat.turnDurationMs } : { ok: false, error: resultat.error });
     });
 
     socket.on("GAME_MOVE_REQUEST", (payload, callback) => {
         const { roomId, clientId, tokenIndex, targetPosition } = payload || {};
         if (!roomId || !clientId || !Number.isInteger(tokenIndex) || !Number.isInteger(targetPosition)) {
             if (callback) callback({ ok: false, error: "MISSING_FIELDS" });
+            return;
+        }
+        if (!isValidRoomCode(roomId) || !isValidPawnIndex(tokenIndex)) {
+            if (callback) callback({ ok: false, error: "INVALID_INPUT" });
             return;
         }
 
@@ -1303,7 +1726,9 @@ io.on("connection", (socket) => {
             events: resultat.events,
             playerColor: resultat.playerColor,
             tokenIndex: resultat.tokenIndex,
-            targetPosition: resultat.targetPosition
+            targetPosition: resultat.targetPosition,
+            turnDeadlineAt: resultat.turnDeadlineAt,
+            turnDurationMs: resultat.turnDurationMs
         } : { ok: false, error: resultat.error });
     });
 
@@ -1379,5 +1804,18 @@ module.exports = {
     nettoyerTexteChat,
     expirerRoomsAttente,
     versVueClient,
-    versVueClientPartie
+    versVueClientPartie,
+    TURN_DURATION_MS,
+    MAX_RANKED_TIMEOUTS,
+    CHAT_MAX_LENGTH,
+    CHAT_COOLDOWN_MS,
+    scheduleTurnTimer,
+    clearTurnTimer,
+    handleTurnTimeout,
+    createRateLimiter,
+    checkChatRateLimit,
+    isValidRoomCode,
+    isValidColor,
+    isValidPawnIndex,
+    isValidCountry
 };

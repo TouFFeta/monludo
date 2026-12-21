@@ -3,14 +3,53 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="monludo — retrouve tes amis pour une partie de Ludo moderne, en local ou en ligne.">
+  <meta name="description" content="monludo — retrouve tes amis pour une partie de Ludo moderne en 3D, en local ou en ligne avec classement Elo.">
   <meta name="theme-color" content="#F7F4EE">
-  <title>monludo — Ivoire Studio</title>
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="monludo">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="monludo">
+  <meta property="og:title" content="monludo — Ludo moderne 3D en local ou en ligne">
+  <meta property="og:description" content="Retrouve tes amis pour une partie de Ludo 3D fluide : mode local Pass &amp; Play, salles privées, classement Elo 1v1 et 10 skins procéduraux.">
+  <meta property="og:url" content="https://monludo.onrender.com/">
+  <meta property="og:image" content="https://monludo.onrender.com/assets/og-preview.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="monludo — Ludo moderne 3D en local ou en ligne">
+  <meta name="twitter:description" content="Retrouve tes amis pour une partie de Ludo 3D fluide : mode local Pass &amp; Play, salles privées et classement Elo.">
+  <meta name="twitter:image" content="https://monludo.onrender.com/assets/og-preview.png">
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="/assets/pwa-192x192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.json">
+  <title>monludo — Ludo moderne 3D</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=15">
-  <link rel="stylesheet" href="style-fix.css?v=16">
+  <link rel="stylesheet" href="style.css?v=16">
+  <link rel="stylesheet" href="style-fix.css?v=28">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "monludo",
+    "applicationCategory": "GameApplication",
+    "operatingSystem": "All",
+    "description": "Jeu de Ludo moderne en 3D jouable en local (Pass & Play ou contre des bots) et en ligne avec classement Elo.",
+    "url": "https://monludo.onrender.com/"
+  }
+  </script>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "/vendor/three/three.module.js",
+      "three/addons/": "/vendor/three/addons/"
+    }
+  }
+  </script>
 </head>
 <body>
   <div class="snowfall" aria-hidden="true">
@@ -69,6 +108,10 @@
           </nav>
 
           <div class="home-header-actions">
+            <button id="pwaInstallBtn" class="icon-pill-btn pwa-install-btn" type="button" hidden aria-label="Installer monludo" title="Installer l'application">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+              <span class="pwa-install-label">Installer</span>
+            </button>
             <button class="icon-pill-btn icon-only-btn" type="button" aria-label="Son et ambiance" title="Options audio" onclick="var b=document.getElementById('settingsButton'); if(b) b.click();">
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
             </button>
@@ -318,6 +361,7 @@
 
         <main class="board-stage">
           <div class="board-frame">
+            <div id="ludoBoard3D" class="ludo-board-3d" aria-label="Plateau de jeu monludo en 3D"></div>
             <div id="ludoBoard" role="grid" aria-label="Plateau de jeu monludo"></div>
           </div>
           <!-- Boutons flottants latéraux discrets (2 joueurs téléphone portrait) -->
@@ -361,12 +405,15 @@
             </div>
 
             <div class="turn-action-row">
-              <div class="dice-well">
-                <div class="dice-cube" id="diceCube" data-value="1" aria-hidden="true">
-                  <div class="dice-face">
-                    <span class="pip"></span><span class="pip"></span><span class="pip"></span>
-                    <span class="pip"></span><span class="pip"></span><span class="pip"></span>
-                    <span class="pip"></span><span class="pip"></span><span class="pip"></span>
+              <div class="dice-well" id="diceWell">
+                <div class="dice-cube dice-cube-3d-host" id="diceCube" data-value="1" aria-hidden="true">
+                  <div class="dice-cube-3d">
+                    <div class="dice-cube-face face-1"><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip active"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span></div>
+                    <div class="dice-cube-face face-2"><span class="pip active"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip active"></span></div>
+                    <div class="dice-cube-face face-3"><span class="pip active"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip active"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip active"></span></div>
+                    <div class="dice-cube-face face-4"><span class="pip active"></span><span class="pip"></span><span class="pip active"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip active"></span><span class="pip"></span><span class="pip active"></span></div>
+                    <div class="dice-cube-face face-5"><span class="pip active"></span><span class="pip"></span><span class="pip active"></span><span class="pip"></span><span class="pip active"></span><span class="pip"></span><span class="pip active"></span><span class="pip"></span><span class="pip active"></span></div>
+                    <div class="dice-cube-face face-6"><span class="pip active"></span><span class="pip"></span><span class="pip active"></span><span class="pip active"></span><span class="pip"></span><span class="pip active"></span><span class="pip active"></span><span class="pip"></span><span class="pip active"></span></div>
                   </div>
                 </div>
               </div>
@@ -383,18 +430,22 @@
             <div class="player-row" data-color="red">
               <span class="player-color red" aria-hidden="true"></span>
               <div class="player-row-text"><span class="player-name">Joueur rouge</span><span class="player-state">0/4</span></div>
+              <span class="player-turn-timer" aria-hidden="true"><span class="player-turn-timer-fill"></span></span>
             </div>
             <div class="player-row" data-color="green">
               <span class="player-color green" aria-hidden="true"></span>
               <div class="player-row-text"><span class="player-name">Joueur vert</span><span class="player-state">0/4</span></div>
+              <span class="player-turn-timer" aria-hidden="true"><span class="player-turn-timer-fill"></span></span>
             </div>
             <div class="player-row" data-color="blue">
               <span class="player-color blue" aria-hidden="true"></span>
               <div class="player-row-text"><span class="player-name">Joueur bleu</span><span class="player-state">0/4</span></div>
+              <span class="player-turn-timer" aria-hidden="true"><span class="player-turn-timer-fill"></span></span>
             </div>
             <div class="player-row" data-color="yellow">
               <span class="player-color yellow" aria-hidden="true"></span>
               <div class="player-row-text"><span class="player-name">Joueur jaune</span><span class="player-state">0/4</span></div>
+              <span class="player-turn-timer" aria-hidden="true"><span class="player-turn-timer-fill"></span></span>
             </div>
           </section>
 
@@ -542,6 +593,7 @@
               <div class="profile-name-line">
                 <strong id="profilePseudoView">Joueur</strong>
                 <span id="profileFounderBadge" class="founder-badge" hidden>👑 Fondateur</span>
+                <span id="profileDailyStreakBadge" class="profile-daily-streak" title="Jours consécutifs avec au moins une partie terminée" hidden>🔥 1 jour</span>
               </div>
               <p id="profileBioView" class="profile-bio-text" hidden></p>
               <small id="profileRecordView" class="profile-record-sub">0 victoire(s) · 0 défaite(s)</small>
@@ -576,7 +628,10 @@
           <div class="profile-cosmetics-row">
             <div class="profile-cosmetic-item">
               <span class="profile-cosmetic-label">Skin actif</span>
-              <span id="profileSkinName" class="profile-skin-pill">Classique Émail</span>
+              <span class="profile-skin-summary">
+                <span id="profileSkinThumb" class="profile-skin-thumb" data-skin="classic" aria-hidden="true"></span>
+                <span id="profileSkinName" class="profile-skin-pill">Classique Émail V2</span>
+              </span>
             </div>
             <div class="profile-cosmetic-item">
               <span class="profile-cosmetic-label">Pays / Drapeau</span>
@@ -595,6 +650,24 @@
             </div>
           </div>
         </div>
+
+        <section class="profile-badges-section" aria-label="Badges débloqués">
+          <div class="profile-section-head">
+            <strong>Badges</strong>
+            <span id="profileBadgesCount" class="profile-section-count">0/8</span>
+          </div>
+          <div id="profileBadgesGrid" class="profile-badges-grid"></div>
+        </section>
+
+        <section class="profile-history-section" aria-label="10 dernières parties">
+          <div class="profile-section-head">
+            <strong>Dernières parties</strong>
+            <span id="profileHistoryCount" class="profile-section-count">0</span>
+          </div>
+          <div id="profileMatchHistory" class="profile-history-list">
+            <div class="profile-history-empty">Aucune partie terminée pour le moment.</div>
+          </div>
+        </section>
 
         <div class="ui-modal-footer profile-footer-actions">
           <button id="profileEditBtn" class="btn-ivory-3d" type="button">Éditer le profil</button>
@@ -746,19 +819,43 @@
     <ol id="onlineChatMessages" class="online-chat-messages" role="log" aria-live="polite" aria-relevant="additions"></ol>
     <form id="onlineChatForm" class="online-chat-form">
       <label class="sr-only" for="onlineChatInput">Écrire un message</label>
-      <input id="onlineChatInput" class="online-input" type="text" maxlength="200" autocomplete="off" placeholder="Écrire un message…">
+      <input id="onlineChatInput" class="online-input" type="text" maxlength="180" autocomplete="off" placeholder="Écrire un message…">
       <button class="btn-forest-3d" type="submit">Envoyer</button>
     </form>
   </aside>
 
   <div id="winnerOverlay" class="winner-overlay" hidden aria-hidden="true">
-    <section class="winner-card" role="dialog" aria-labelledby="winnerName">
-      <div class="winner-medal" aria-hidden="true">
-        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+    <div id="winnerConfetti" class="winner-confetti" aria-hidden="true"></div>
+    <section class="winner-card winner-podium-card" role="dialog" aria-modal="true" aria-labelledby="winnerName">
+      <div class="winner-hero-head">
+        <div class="winner-medal" aria-hidden="true">
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+        </div>
+        <span class="winner-kicker">Fin de partie</span>
+        <div class="winner-title-row">
+          <span class="winner-color-dot" id="winnerColorDot"></span>
+          <h2 id="winnerName">Joueur rouge</h2>
+        </div>
+        <p class="winner-subtitle">remporte la partie !</p>
       </div>
-      <h2 id="winnerName">Joueur rouge</h2>
-      <p class="winner-subtitle">remporte la partie</p>
-      <div class="winner-color-dot" id="winnerColorDot"></div>
+
+      <div id="winnerPodium" class="winner-podium" aria-label="Podium de la partie"></div>
+
+      <div class="winner-match-stats" aria-label="Statistiques de la partie">
+        <div class="winner-stat-cell">
+          <strong id="winnerStatCaptures" class="winner-stat-value">0</strong>
+          <span class="winner-stat-label">Captures</span>
+        </div>
+        <div class="winner-stat-cell">
+          <strong id="winnerStatSixes" class="winner-stat-value">0</strong>
+          <span class="winner-stat-label">6 obtenus</span>
+        </div>
+        <div class="winner-stat-cell">
+          <strong id="winnerStatTurns" class="winner-stat-value">0</strong>
+          <span class="winner-stat-label">Tours joués</span>
+        </div>
+      </div>
+
       <div id="rankedResultCard" class="ranked-result-card" hidden aria-live="polite">
         <div class="ranked-result-top">
           <strong id="rankedResultDelta" class="ranked-delta-value">+0 Elo</strong>
@@ -770,11 +867,20 @@
         </div>
         <p id="rankedResultReason" class="ranked-result-reason" hidden></p>
       </div>
-      <button class="btn-forest-3d" id="playAgainButton" type="button">Revanche</button>
-      <button class="btn-forest-3d" id="rankedPlayAgainBtn" type="button" hidden>Rejouer un classé</button>
-      <button class="btn-ivory-3d" id="rankedViewLeaderboardBtn" type="button" hidden>Voir le classement</button>
-      <p id="rematchStatus" class="winner-rematch-status" hidden aria-live="polite"></p>
-      <button class="btn-ivory-3d" id="backToHomeFromWin" type="button">Retour à l'accueil</button>
+
+      <div class="winner-actions">
+        <button class="btn-forest-3d" id="playAgainButton" type="button">Revanche</button>
+        <button class="btn-forest-3d" id="rankedPlayAgainBtn" type="button" hidden>Rejouer un classé</button>
+        <button class="btn-ivory-3d" id="rankedViewLeaderboardBtn" type="button" hidden>Voir le classement</button>
+        <p id="rematchStatus" class="winner-rematch-status" hidden aria-live="polite"></p>
+        <div class="winner-secondary-actions">
+          <button class="btn-ivory-3d" id="shareResultBtn" type="button">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+            <span>Partager le résultat</span>
+          </button>
+          <button class="btn-ivory-3d" id="backToHomeFromWin" type="button">Retour à l'accueil</button>
+        </div>
+      </div>
     </section>
   </div>
 
@@ -852,6 +958,13 @@
         <p class="ranked-starting-note">Chargement du plateau…</p>
       </div>
 
+      <div id="rankedWakeBanner" class="server-wake-banner" hidden role="status" aria-live="polite">
+        <div class="server-wake-head">
+          <span class="server-wake-spinner" aria-hidden="true"></span>
+          <strong>Réveil du serveur en cours… (15–30s la première fois)</strong>
+        </div>
+        <p id="rankedWakeTip" class="server-wake-tip"></p>
+      </div>
       <p id="rankedModalStatus" class="online-lobby-status" role="status" aria-live="polite"></p>
     </section>
   </div>
@@ -898,6 +1011,13 @@
           <button type="button" class="ghost-button" id="startWarmupGameBtn" hidden>Jouer contre des bots en attendant</button>
           <button type="button" class="ghost-button" id="leaveOnlineRoomBtn">Quitter la salle</button>
         </div>
+      </div>
+      <div id="serverWakeBanner" class="server-wake-banner" hidden role="status" aria-live="polite">
+        <div class="server-wake-head">
+          <span class="server-wake-spinner" aria-hidden="true"></span>
+          <strong>Réveil du serveur en cours… (15–30s la première fois)</strong>
+        </div>
+        <p id="serverWakeTip" class="server-wake-tip"></p>
       </div>
       <p id="onlineLobbyStatus" class="online-lobby-status" role="status" aria-live="polite"></p>
     </section>
@@ -962,25 +1082,65 @@
     </section>
   </div>
 
-  <!-- BOUTIQUE (CATALOGUE PUR, SANS VOLET D'APERÇU PARASITE) -->
+  <!-- BOUTIQUE — ARMURERIE 3D INTERACTIVE -->
   <div id="shopModal" class="shop-modal" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="shopTitle">
-    <section class="shop-card">
+    <section class="shop-card shop-armory-card">
       <header class="shop-header">
-        <div><span class="modal-kicker">Atelier monludo</span><h2 id="shopTitle">Boutique &amp; Skins</h2></div>
+        <div>
+          <span class="modal-kicker">Atelier monludo</span>
+          <h2 id="shopTitle">Armurerie 3D &amp; Skins</h2>
+        </div>
         <div class="shop-header-right">
+          <span id="shopSkinCount" class="shop-count-label">10 skins</span>
           <button id="shopOpenProfileBtn" class="shop-profile-link" type="button">Mon Profil</button>
           <button id="closeShopBtn" class="modal-close-btn" type="button" aria-label="Fermer la boutique">×</button>
         </div>
       </header>
-      <div class="shop-banner">
-        <div>
-          <h3 class="shop-banner-title">Catalogue des packs</h3>
-          <p class="shop-banner-sub">Choisis un style pour ta maison, ton couloir et tes pions.</p>
+
+      <div class="shop-armory-layout">
+        <div class="shop-stage-panel">
+          <div id="shop3DStage" class="shop-3d-stage" aria-label="Scène d’aperçu 3D du pion">
+            <div id="shop3DFallback" class="shop-3d-fallback" hidden>
+              <span class="shop-fallback-pawn" aria-hidden="true"></span>
+              <small>Aperçu WebGL indisponible sur cet appareil</small>
+            </div>
+          </div>
+          <span id="shopStageRarity" class="shop-stage-rarity shop-rarity-badge rarity-classic">Classique</span>
+          <span class="shop-stage-hint" aria-hidden="true">Glisser pour pivoter à 360°</span>
         </div>
-        <span id="shopSkinCount" class="shop-count-label">5 skins</span>
+
+        <div class="shop-inspector-panel">
+          <div class="shop-inspector-copy">
+            <h3 id="shopSelectedName" class="shop-selected-name">Classique</h3>
+            <p id="shopSelectedDesc" class="shop-selected-desc">Finition céramique lisse façon jeu de société moderne.</p>
+            <span id="shopSelectedIncludes" class="shop-selected-includes">Maison + Couloir + Pions 3D</span>
+          </div>
+
+          <div class="shop-controls-row">
+            <div id="shopColorBar" class="shop-color-bar" role="group" aria-label="Couleur de prévisualisation">
+              <button type="button" class="shop-color-dot dot-red active" data-preview-color="red" aria-label="Rouge" aria-pressed="true"></button>
+              <button type="button" class="shop-color-dot dot-green" data-preview-color="green" aria-label="Vert" aria-pressed="false"></button>
+              <button type="button" class="shop-color-dot dot-blue" data-preview-color="blue" aria-label="Bleu" aria-pressed="false"></button>
+              <button type="button" class="shop-color-dot dot-yellow" data-preview-color="yellow" aria-label="Jaune" aria-pressed="false"></button>
+            </div>
+          </div>
+
+          <div id="shopFlagBar" class="shop-flag-picker shop-armory-flags" role="group" aria-label="Choisir un drapeau" hidden></div>
+
+          <div class="shop-armory-actions">
+            <button id="shopTestAnimBtn" class="shop-test-btn" type="button">▶ Tester</button>
+            <button id="shopEquipBtn" class="shop-equip-button shop-armory-equip" type="button">Équiper</button>
+          </div>
+
+          <p id="shopStatus" class="shop-status" role="status" aria-live="polite"></p>
+        </div>
       </div>
-      <p id="shopStatus" class="shop-status" role="status" aria-live="polite"></p>
-      <main id="skinsGrid" class="skins-grid" aria-label="Skins disponibles"></main>
+
+      <div class="shop-carousel-wrap">
+        <button id="shopCarouselPrev" class="shop-carousel-arrow prev" type="button" aria-label="Skins précédents">‹</button>
+        <main id="skinsGrid" class="skins-grid shop-armory-carousel" aria-label="Skins disponibles"></main>
+        <button id="shopCarouselNext" class="shop-carousel-arrow next" type="button" aria-label="Skins suivants">›</button>
+      </div>
     </section>
   </div>
 
@@ -1009,23 +1169,50 @@
         <span class="audio-setting-copy"><strong>Mode Table 180°</strong><small>Retourne les dés du haut pour jouer face à face (Pass &amp; Play)</small></span>
         <input id="tableRotateToggle" class="audio-setting-toggle" type="checkbox" checked>
       </label>
+      <label class="audio-setting-row" for="view25dToggle">
+        <span class="audio-setting-copy"><strong>Vue 3D (caméra inclinée)</strong><small>Le Mode Table local passe toujours en vue de dessus.</small></span>
+        <input id="view25dToggle" class="audio-setting-toggle" type="checkbox" checked>
+      </label>
       <p class="settings-audio-note">Les préférences sont enregistrées sur cet appareil.</p>
     </section>
   </div>
 
+  <div id="iosInstallModal" class="ui-modal" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="iosInstallTitle">
+    <section class="ui-modal-card ios-install-card">
+      <header class="online-lobby-header">
+        <div>
+          <span class="modal-kicker">Application mobile</span>
+          <h2 id="iosInstallTitle">Installer monludo sur iPhone / iPad</h2>
+        </div>
+        <button id="closeIosInstallBtn" class="modal-close-btn" type="button" aria-label="Fermer">×</button>
+      </header>
+      <ol class="ios-install-steps">
+        <li>Appuie sur le bouton <strong>Partager</strong> dans la barre de Safari.</li>
+        <li>Fais défiler puis choisis <strong>Sur l'écran d'accueil</strong>.</li>
+        <li>Valide avec <strong>Ajouter</strong> pour lancer monludo en plein écran.</li>
+      </ol>
+      <div class="ui-modal-footer single">
+        <button id="okIosInstallBtn" class="btn-forest-3d" type="button">Compris</button>
+      </div>
+    </section>
+  </div>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="badgeToastContainer" class="badge-toast-container" aria-live="polite" aria-atomic="true"></div>
 
   <script src="shared/constants.js?v=2"></script>
   <script src="shared/state.js?v=2"></script>
-  <script src="shared/skins.js?v=1"></script>
+  <script src="shared/skins.js?v=3"></script>
   <script src="shared/rules.js?v=1"></script>
   <script src="shared/bot.js?v=1"></script>
   <script src="shared/move.js?v=1"></script>
   <script src="shared/turn.js?v=1"></script>
   <script src="shared/game.js?v=1"></script>
   <script src="/socket.io/socket.io.js"></script>
-  <script src="audio.js?v=1"></script>
-  <script src="script.js?v=21"></script>
+  <script src="audio.js?v=2"></script>
+  <script type="module" src="board3d.js?v=8"></script>
+  <script type="module" src="shop3d.js?v=4"></script>
+  <script src="script.js?v=34"></script>
 
   <script>
     (function () {
@@ -1089,6 +1276,9 @@
           if (duelBtn && duelBtn.getAttribute("aria-pressed") !== "true") duelBtn.click();
           const bcs = document.getElementById("botCountSetting");
           if (bcs) bcs.hidden = false;
+        } else {
+          const fourBtn = document.querySelector('.mode-button[data-mode="four-players"]');
+          if (fourBtn && fourBtn.getAttribute("aria-pressed") !== "true") fourBtn.click();
         }
       }
 
@@ -1246,6 +1436,9 @@
       const tableResetBtn = document.getElementById("tableResetBtn");
       const tableRotateBtn = document.getElementById("tableRotateBtn");
       const tableRotateToggle = document.getElementById("tableRotateToggle");
+      const view25dToggle = document.getElementById("view25dToggle");
+      const boardStageEl = document.querySelector(".board-stage");
+      const boardFrameEl = document.querySelector(".board-frame");
       const edgeMenuBtn = document.getElementById("edgeMenuBtn");
       const edgeSoundBtn = document.getElementById("edgeSoundBtn");
       const diceButtonEl = document.getElementById("diceButton");
@@ -1262,6 +1455,8 @@
       let activeConfigTab = "bots";
       let selectedLocalCount = 2;
       let tableRotate180 = true;
+      const VIEW_25D_KEY = "monludo:view25d";
+      let view25dEnabled = true;
       let lastRollOwnerColor = null;
       const dockLastFace = { red: 1, green: 1, blue: 1, yellow: 1 };
 
@@ -1270,6 +1465,34 @@
         if (storedRotate === "false") tableRotate180 = false;
         else if (storedRotate === "true") tableRotate180 = true;
       } catch (_) {}
+
+      try {
+        const stored25d = localStorage.getItem(VIEW_25D_KEY);
+        if (stored25d === "false") view25dEnabled = false;
+        else if (stored25d === "true") view25dEnabled = true;
+      } catch (_) {}
+
+      function applyView25dUI() {
+        const inTable = typeof isPassAndPlayLocal === "function" && isPassAndPlayLocal();
+        const active3d = Boolean(view25dEnabled && !inTable);
+        if (boardStageEl) boardStageEl.classList.toggle("is-view-25d", active3d);
+        if (boardFrameEl) boardFrameEl.classList.toggle("is-view-25d", active3d);
+        if (gameScreenEl) gameScreenEl.dataset.view25d = String(active3d);
+        if (view25dToggle) view25dToggle.checked = view25dEnabled;
+        if (window.LudoBoard3D && typeof window.LudoBoard3D.setViewMode === "function") {
+          window.LudoBoard3D.setViewMode(active3d ? "3d" : "top");
+        }
+      }
+      window.getDesiredLudoViewMode = function () {
+        const inTable = typeof isPassAndPlayLocal === "function" && isPassAndPlayLocal();
+        return (view25dEnabled && !inTable) ? "3d" : "top";
+      };
+
+      function toggleView25d(forceValue) {
+        view25dEnabled = typeof forceValue === "boolean" ? forceValue : !view25dEnabled;
+        try { localStorage.setItem(VIEW_25D_KEY, String(view25dEnabled)); } catch (_) {}
+        applyView25dUI();
+      }
 
       function applyTableRotateUI() {
         if (gameScreenEl) gameScreenEl.dataset.tableRotate = String(tableRotate180);
@@ -1395,33 +1618,55 @@
         }, true);
       }
 
-      /* Si on revient d'un Pass & Play et qu'on clique "Jouer contre des bots", revenir en mode 1v1 bots */
+      /* Si le mode configuré est Pass & Play local, "Jouer en local" lance directement cette partie */
       if (playNowButton) {
-        playNowButton.addEventListener("click", function () {
+        playNowButton.addEventListener("click", function (event) {
+          if (event.target && event.target.closest("#openConfigModalTrigger")) return;
           if (typeof selectedModeId !== "undefined" && selectedModeId === "four-players") {
-            const duelBtn = document.querySelector('.mode-button[data-mode="1v1"]');
-            if (duelBtn) duelBtn.click();
+            event.stopPropagation();
+            event.preventDefault();
+            startPassAndPlay(selectedLocalCount);
           }
         }, true);
       }
 
-      function buildDieMarkup() {
-        let pips = "";
-        for (let i = 0; i < 9; i++) pips += '<span class="pip"></span>';
-        return '<div class="table-dice-cube" data-value="1" aria-hidden="true"><div class="dice-face">' + pips + '</div></div>';
-      }
-
-      function setDockDieFace(cube, value) {
-        if (!cube) return;
-        const safeVal = Math.min(6, Math.max(1, Number(value) || 1));
-        cube.dataset.value = String(safeVal);
+      function buildDieFacePips(value) {
         const patterns = typeof DICE_PIP_PATTERNS !== "undefined"
           ? DICE_PIP_PATTERNS
           : { 1:[5], 2:[1,9], 3:[1,5,9], 4:[1,3,7,9], 5:[1,3,5,7,9], 6:[1,3,4,6,7,9] };
-        const activePips = new Set(patterns[safeVal] || [5]);
-        cube.querySelectorAll(".pip").forEach((pip, idx) => {
-          pip.classList.toggle("active", activePips.has(idx + 1));
-        });
+        const active = new Set(patterns[value] || [5]);
+        let html = "";
+        for (let i = 1; i <= 9; i++) {
+          html += '<span class="pip' + (active.has(i) ? " active" : "") + '"></span>';
+        }
+        return html;
+      }
+
+      function buildDieMarkup() {
+        let faces = "";
+        for (let f = 1; f <= 6; f++) {
+          faces += '<div class="dice-cube-face face-' + f + '">' + buildDieFacePips(f) + '</div>';
+        }
+        return '<div class="table-dice-cube dice-cube-3d-host" data-value="1" aria-hidden="true"><div class="dice-cube-3d">' + faces + '</div></div>';
+      }
+
+      const DOCK_DIE_TRANSFORMS = {
+        1: "rotateX(-12deg) rotateY(14deg) rotateX(0deg) rotateY(0deg)",
+        2: "rotateX(-12deg) rotateY(14deg) rotateY(-90deg)",
+        3: "rotateX(-12deg) rotateY(14deg) rotateX(-90deg)",
+        4: "rotateX(-12deg) rotateY(14deg) rotateX(90deg)",
+        5: "rotateX(-12deg) rotateY(14deg) rotateY(90deg)",
+        6: "rotateX(-12deg) rotateY(14deg) rotateY(180deg)"
+      };
+
+      function setDockDieFace(cube, value) {
+        if (!cube) return;
+        const safeVal = Math.min(6, Math.max(1, Math.round(Number(value) || 1)));
+        cube.dataset.value = String(safeVal);
+        const cube3d = cube.querySelector(".dice-cube-3d");
+        if (cube3d) {
+          cube3d.style.transform = DOCK_DIE_TRANSFORMS[safeVal] || DOCK_DIE_TRANSFORMS[1];
+        }
       }
 
       function createDockElement(color, playerNumber, isTopRow, isTwoPlayerPortrait) {
@@ -1515,6 +1760,7 @@
           if (edgeMenuBtn) edgeMenuBtn.hidden = true;
           if (edgeSoundBtn) edgeSoundBtn.hidden = true;
           lastRenderedSignature = "";
+          applyView25dUI();
           return;
         }
 
@@ -1525,6 +1771,7 @@
         gameScreenEl.dataset.tableMode = "true";
         gameScreenEl.dataset.playerCount = String(count);
         applyTableRotateUI();
+        applyView25dUI();
         if (tableTopBar) tableTopBar.hidden = false;
         if (tableModeText) tableModeText.textContent = "Pass & Play · " + count + " joueurs";
         if (edgeMenuBtn) edgeMenuBtn.hidden = !(isPortraitPhone && count === 2);
@@ -1642,13 +1889,17 @@
             const owner = lastRollOwnerColor || turnColor;
             const shouldAnimate = isRolling && color === owner;
             cube.classList.toggle("is-rolling", shouldAnimate);
-            if (!shouldAnimate && diceCubeEl && color === owner && diceCubeEl.dataset.value) {
+            if (shouldAnimate) cube.classList.remove("is-settled");
+            if (!shouldAnimate && diceCubeEl && color === owner && isRolled && diceCubeEl.dataset.value) {
               const val = Number(diceCubeEl.dataset.value) || 1;
               dockLastFace[color] = val;
               setDockDieFace(cube, val);
             }
           }
         });
+        if (!isRolling && !isRolled && turnColor && lastRollOwnerColor && lastRollOwnerColor !== turnColor) {
+          lastRollOwnerColor = null;
+        }
       }
 
       /* Synchro automatique des dés personnels avec le vrai #diceCube */
@@ -1665,10 +1916,21 @@
           document.querySelectorAll('.table-dock[data-color="' + owner + '"] .table-dice-cube').forEach(cube => {
             setDockDieFace(cube, val);
             cube.classList.toggle("is-rolling", rolling);
-            if (settled) {
+            if (rolling) {
+              cube.classList.remove("is-settled");
+            } else if (settled) {
               cube.classList.remove("is-settled");
               void cube.offsetWidth;
               cube.classList.add("is-settled");
+              const btn = cube.closest(".table-dock-die-btn");
+              if (btn && val === 6) {
+                btn.classList.remove("six-flash");
+                void btn.offsetWidth;
+                btn.classList.add("six-flash");
+                setTimeout(() => btn.classList.remove("six-flash"), 650);
+              }
+            } else {
+              cube.classList.remove("is-settled");
             }
           });
         }).observe(diceCubeEl, { attributes: true, attributeFilter: ["data-value", "class"] });
@@ -1735,11 +1997,76 @@
       if (tableRotateToggle) {
         tableRotateToggle.addEventListener("change", () => toggleTableRotate(tableRotateToggle.checked));
       }
+      if (view25dToggle) {
+        view25dToggle.addEventListener("change", () => toggleView25d(view25dToggle.checked));
+      }
 
-      window.addEventListener("resize", () => { if (isPassAndPlayLocal()) syncTableLayout(); });
+      window.addEventListener("resize", () => { if (isPassAndPlayLocal()) syncTableLayout(); applyView25dUI(); });
       applyTableRotateUI();
+      applyView25dUI();
       syncSoundIcons();
       updateLocalCountButtons();
+
+      /* PWA install prompt (Android/Desktop + iOS Safari guide) & safe SW */
+      const pwaInstallBtn = document.getElementById("pwaInstallBtn");
+      const iosInstallModal = document.getElementById("iosInstallModal");
+      const closeIosInstallBtn = document.getElementById("closeIosInstallBtn");
+      const okIosInstallBtn = document.getElementById("okIosInstallBtn");
+      let deferredInstallPrompt = null;
+      const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+      const isIOS = /iphone|ipad|ipod/i.test(window.navigator.userAgent || "");
+
+      function hideInstallBtn() {
+        if (pwaInstallBtn) pwaInstallBtn.hidden = true;
+      }
+      function updateInstallBtn() {
+        if (!pwaInstallBtn || isStandalone) return hideInstallBtn();
+        pwaInstallBtn.hidden = !(deferredInstallPrompt || isIOS);
+      }
+      window.addEventListener("beforeinstallprompt", (event) => {
+        event.preventDefault();
+        deferredInstallPrompt = event;
+        updateInstallBtn();
+      });
+      window.addEventListener("appinstalled", () => {
+        deferredInstallPrompt = null;
+        hideInstallBtn();
+      });
+      if (pwaInstallBtn) {
+        pwaInstallBtn.addEventListener("click", async () => {
+          if (deferredInstallPrompt) {
+            try {
+              await deferredInstallPrompt.prompt();
+              const choice = await deferredInstallPrompt.userChoice;
+              if (choice && choice.outcome === "accepted") hideInstallBtn();
+            } catch (_) {}
+            deferredInstallPrompt = null;
+            updateInstallBtn();
+          } else if (isIOS && iosInstallModal) {
+            iosInstallModal.hidden = false;
+            iosInstallModal.setAttribute("aria-hidden", "false");
+          }
+        });
+      }
+      [closeIosInstallBtn, okIosInstallBtn].forEach(btn => {
+        if (btn && iosInstallModal) btn.addEventListener("click", () => {
+          iosInstallModal.hidden = true;
+          iosInstallModal.setAttribute("aria-hidden", "true");
+        });
+      });
+      if (iosInstallModal) iosInstallModal.addEventListener("click", (e) => {
+        if (e.target === iosInstallModal) {
+          iosInstallModal.hidden = true;
+          iosInstallModal.setAttribute("aria-hidden", "true");
+        }
+      });
+      updateInstallBtn();
+
+      if ("serviceWorker" in navigator) {
+        window.addEventListener("load", () => {
+          navigator.serviceWorker.register("/sw.js").catch(() => {});
+        });
+      }
     })();
   </script>
 </body>

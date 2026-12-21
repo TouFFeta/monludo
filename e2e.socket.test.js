@@ -199,7 +199,7 @@ async function runE2E() {
             assert.strictEqual(longMessage.ok, true);
             const [longA, longB] = await Promise.all([longMessageWaitA, longMessageWaitB]);
             assert.deepStrictEqual(longA, longB);
-            assert.strictEqual(longA.text.length, 200);
+            assert.strictEqual(longA.text.length, 180);
 
             const rateLimited = await emitAck(clientB, "GAME_CHAT_MESSAGE", {
                 roomId,

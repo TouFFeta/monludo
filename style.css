@@ -609,6 +609,9 @@ body:has(.mode-button[data-mode="1v1-ranked"][aria-pressed="true"]) .bot-summary
 body:has(.mode-button[data-mode="1v1-ranked"][aria-pressed="true"]) .bot-summary-count::after { content: "Elo"; }
 body:has(.mode-button[data-mode="four-players"][aria-pressed="true"]) .bot-summary-level::after { content: "Local"; }
 body:has(.mode-button[data-mode="four-players"][aria-pressed="true"]) .bot-summary-count::after { content: "4 joueurs"; }
+body:has(.mode-button[data-mode="four-players"][aria-pressed="true"]):has(.local-table-btn[data-local-table-count="2"][aria-pressed="true"]) .bot-summary-count::after { content: "2 joueurs"; }
+body:has(.mode-button[data-mode="four-players"][aria-pressed="true"]):has(.local-table-btn[data-local-table-count="3"][aria-pressed="true"]) .bot-summary-count::after { content: "3 joueurs"; }
+body:has(.mode-button[data-mode="four-players"][aria-pressed="true"]):has(.local-table-btn[data-local-table-count="4"][aria-pressed="true"]) .bot-summary-count::after { content: "4 joueurs"; }
 
 /* Bouton secondaire blanc 3D — Jouer en ligne (Amis) */
 .btn-ivory-3d,

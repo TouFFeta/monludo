@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect x="0" y="0" width="512" height="512" fill="#F7F4EE"/>
+  <!-- Full-bleed safe-zone padded emblem (14% margin on all sides for Android maskable) -->
+  <g transform="translate(72,72) scale(0.71875)">
+    <rect x="28" y="28" width="456" height="456" rx="92" fill="#FFFDF9" stroke="#EAE2D3" stroke-width="14"/>
+    <rect x="64" y="64" width="110" height="110" rx="28" fill="#E55342"/>
+    <rect x="338" y="64" width="110" height="110" rx="28" fill="#3FA65B"/>
+    <rect x="64" y="338" width="110" height="110" rx="28" fill="#EAB12D"/>
+    <rect x="338" y="338" width="110" height="110" rx="28" fill="#3B74C4"/>
+    <rect x="136" y="136" width="240" height="240" rx="52" fill="#FFFDF9" stroke="#1E1A16" stroke-width="16"/>
+    <circle cx="196" cy="196" r="21" fill="#1E1A16"/>
+    <circle cx="316" cy="196" r="21" fill="#1E1A16"/>
+    <circle cx="256" cy="256" r="23" fill="#E55342"/>
+    <circle cx="196" cy="316" r="21" fill="#1E1A16"/>
+    <circle cx="316" cy="316" r="21" fill="#1E1A16"/>
+  </g>
+</svg>

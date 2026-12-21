@@ -547,7 +547,7 @@ const shopSkinCount     = document.getElementById("shopSkinCount");
     Seules les durées d'animation restent ici (client uniquement). */
 
 /* Durées d'animation (ms) */
-const DICE_ANIMATION_MS = 850;   /* roulement du dé          */
+const DICE_ANIMATION_MS = 460;   /* roulement du dé (sync CSS 3D) */
 const MOVE_STEP_MS      = 110;   /* glissement d'une case    */
 const BASE_EXIT_MS      = 340;   /* sortie de base           */
 const CAPTURE_RETURN_MS = 430;   /* retour du pion capturé   */
@@ -597,6 +597,52 @@ function skinPourJoueur(color) {
     return sanitizeSkinSelection(skinId, skinId === "flag" ? "BF" : null);
 }
 
+function syncTokenSprite(element, skinId) {
+    if (!element || !element.classList || !element.classList.contains("game-token")) return;
+    const body = element.querySelector(".token");
+    if (!body) return;
+    const def = SKIN_CATALOG[skinId];
+    const spriteUrl = def && def.pawnSprite ? def.pawnSprite : "";
+    let img = body.querySelector(".token-sprite");
+    if (spriteUrl) {
+        element.classList.add("has-pawn-sprite");
+        body.classList.add("has-sprite");
+        if (!img) {
+            img = document.createElement("img");
+            img.className = "token-sprite";
+            img.alt = "";
+            img.decoding = "async";
+            img.loading = "eager";
+            img.draggable = false;
+            img.setAttribute("aria-hidden", "true");
+            body.appendChild(img);
+        }
+        if (img.getAttribute("src") !== spriteUrl) {
+            img.src = spriteUrl;
+        }
+    } else {
+        element.classList.remove("has-pawn-sprite");
+        body.classList.remove("has-sprite");
+        if (img) img.remove();
+    }
+}
+
+let spritesPreloaded = false;
+function prechargerSpritesSkins() {
+    if (spritesPreloaded || typeof Image === "undefined") return;
+    spritesPreloaded = true;
+    const urls = new Set();
+    Object.values(SKIN_CATALOG).forEach(def => {
+        if (def && def.baseTexture) urls.add(def.baseTexture);
+        if (def && def.pawnSprite) urls.add(def.pawnSprite);
+    });
+    urls.forEach(url => {
+        const img = new Image();
+        img.decoding = "async";
+        img.src = url;
+    });
+}
+
 function appliquerSkinElement(element, color) {
     if (!element || !color) return;
     const skin = skinPourJoueur(color);
@@ -604,9 +650,26 @@ function appliquerSkinElement(element, color) {
     element.dataset.skin = skin.skinId;
     if (skin.skinFlag) element.dataset.flag = skin.skinFlag;
     else delete element.dataset.flag;
+    syncTokenSprite(element, skin.skinId);
+}
+
+function syncBoard3DSkins() {
+    const b3d = window.LudoBoard3D;
+    if (!b3d || typeof b3d.setSkins !== "function") return;
+    const map = {};
+    PLAYER_ORDER.forEach(color => {
+        const s = skinPourJoueur(color);
+        map[color] = {
+            skinId: s.skinId || "classic",
+            skinFlag: s.skinFlag || null
+        };
+    });
+    b3d.setSkins(map);
 }
 
 function appliquerSkinsPlateau() {
+    prechargerSpritesSkins();
+    syncBoard3DSkins();
     if (!ludoBoard) return;
     ludoBoard.querySelectorAll(".home-zone").forEach(element => {
         appliquerSkinElement(element, element.dataset.color);
@@ -891,6 +954,7 @@ function updatePlayerPanel() {
         playersCount.textContent = (enLigne ? PLAYER_ORDER.length : turnOrderForState(gameState).length)
             + " maisons";
     }
+    if (typeof updateTurnTimerBars === "function") updateTurnTimerBars();
 }
 
 /* NOTE : cette fonction peut réécrire le message du dé.
@@ -1120,9 +1184,15 @@ function createTokenElement(token) {
     element.dataset.tokenId    = token.id;
     appliquerSkinElement(element, token.color);
 
+    const shadow = document.createElement("span");
+    shadow.className = "token-shadow";
+    shadow.setAttribute("aria-hidden", "true");
+    element.appendChild(shadow);
+
     const body = document.createElement("span");
     body.className = "token " + token.color;
     element.appendChild(body);
+    syncTokenSprite(element, element.dataset.skin);
 
     element.addEventListener("click", function () {
         handleTokenSelection(token.color, token.tokenIndex);
@@ -1152,13 +1222,94 @@ function getTokenContainer(token) {
     return findBoardCell(coordinate[0], coordinate[1]);
 }
 
+function getVisualRowForContainer(container, token) {
+    if (container && container.dataset && container.dataset.row !== undefined) {
+        return Number(container.dataset.row) || 0;
+    }
+    if (token && token.position === -1) {
+        const topBase = token.color === "red" || token.color === "green";
+        const topRowInBase = token.tokenIndex < 2;
+        if (topBase) return topRowInBase ? 1 : 4;
+        return topRowInBase ? 10 : 13;
+    }
+    if (token && token.position === FINISH_POSITION) {
+        if (token.color === "green") return 6;
+        if (token.color === "yellow") return 8;
+        return 7;
+    }
+    return 7;
+}
+
+/* --------------------------------------------------------------------------
+   Pont léger vers le vrai plateau 3D Three.js (board3d.js)
+   L'engine shared/*.js reste l'unique source de vérité.
+   -------------------------------------------------------------------------- */
+function getBoard3DLegalMoveKeys() {
+    if (!gameState || !gameState.diceRolled || gameState.winner) return [];
+    if (gameState.isRolling || gameState.isAnimatingMove) return [];
+    const color = currentPlayerColor();
+    if (estPartieLocale() && estBot(color)) return [];
+    if (!estPartieLocale() && color !== onlineSession.myColor) return [];
+    if (!Array.isArray(gameState.legalMoves)) return [];
+    return gameState.legalMoves.map(m => color + "-" + m.tokenIndex);
+}
+
+function initBoard3DIfNeeded() {
+    const b3d = window.LudoBoard3D;
+    if (!b3d || typeof b3d.init !== "function") return false;
+    if (b3d.isReady()) return true;
+    const mount = document.getElementById("ludoBoard3D");
+    if (!mount) return false;
+    const desiredMode = typeof window.getDesiredLudoViewMode === "function"
+        ? window.getDesiredLudoViewMode()
+        : "3d";
+    const ok = b3d.init({
+        container: mount,
+        viewMode: desiredMode,
+        onSelectToken: function (color, tokenIndex) {
+            handleTokenSelection(color, tokenIndex);
+        }
+    });
+    if (ok) {
+        syncBoard3DSkins();
+        if (gameState) syncBoard3D();
+    }
+    return ok;
+}
+
+function syncBoard3D() {
+    const b3d = window.LudoBoard3D;
+    if (!b3d || !b3d.isReady() || !gameState) return;
+    const activeColor = currentPlayerColor();
+    const canInteract = estPartieLocale()
+        ? !estBot(activeColor)
+        : activeColor === onlineSession.myColor;
+    b3d.syncState(gameState, {
+        activeColor,
+        canInteract,
+        legalMoveKeys: getBoard3DLegalMoveKeys()
+    });
+}
+
+window.onLudoBoard3DReady = function () {
+    initBoard3DIfNeeded();
+};
+if (window.LudoBoard3D) {
+    initBoard3DIfNeeded();
+}
+
 function renderTokens() {
     if (!ludoBoard) return;
+    initBoard3DIfNeeded();
 
     ludoBoard.querySelectorAll(".game-token").forEach(el => el.remove());
     ludoBoard.querySelectorAll(".block-marker").forEach(el => el.remove());
     ludoBoard.querySelectorAll(".has-block").forEach(el => el.classList.remove("has-block"));
     ludoBoard.querySelectorAll(".occupied-slot").forEach(el => el.classList.remove("occupied-slot"));
+    ludoBoard.querySelectorAll(".has-token").forEach(el => {
+        el.classList.remove("has-token", "has-legal-move", "has-sliding-token");
+        el.style.removeProperty("--row");
+    });
 
     const groups = new Map();
 
@@ -1168,27 +1319,40 @@ function renderTokens() {
         if (!container) return;
 
         const element = createTokenElement(token);
+        const visualRow = getVisualRowForContainer(container, token);
+        element.dataset.visualRow = String(visualRow);
+        element.style.setProperty("--row", String(visualRow));
         if (token.state === TOKEN_STATE.FINISHED) {
             element.querySelector(".token").classList.add("finished-token");
         }
         if (token.state === TOKEN_STATE.BASE) container.classList.add("occupied-slot");
 
-        if (!groups.has(container)) groups.set(container, []);
-        groups.get(container).push(element);
+        if (!groups.has(container)) groups.set(container, { elements: [], maxRow: visualRow, colorCounts: {} });
+        const group = groups.get(container);
+        group.elements.push(element);
+        if (visualRow > group.maxRow) group.maxRow = visualRow;
+        group.colorCounts[token.color] = (group.colorCounts[token.color] || 0) + 1;
     });
 
-    groups.forEach(function (elements, container) {
+    groups.forEach(function (group, container) {
+        const { elements, maxRow, colorCounts } = group;
+        container.classList.add("has-token");
+        container.style.setProperty("--row", String(maxRow));
+        const homeZone = container.closest ? container.closest(".home-zone") : null;
+        if (homeZone) homeZone.classList.add("has-token");
+
         elements.forEach(function (element, index) {
-            element.dataset.stackIndex = index;
-            element.dataset.stackSize  = elements.length;
+            element.dataset.stackIndex = String(index);
+            element.dataset.stackSize  = String(elements.length);
             if (elements.length > 1) {
                 element.classList.add("stacked-token");
-                element.style.setProperty("--stack-index", index);
-                element.style.setProperty("--stack-size", elements.length);
+                element.style.setProperty("--stack-index", String(index));
+                element.style.setProperty("--stack-size", String(elements.length));
             }
             container.appendChild(element);
         });
 
+        let hasMarker = false;
         if (container.dataset && container.dataset.ringIndex !== undefined) {
             const block = getBlockAtRingIndex(Number(container.dataset.ringIndex));
             if (block) {
@@ -1196,6 +1360,19 @@ function renderTokens() {
                 const marker = document.createElement("span");
                 marker.className = "block-marker " + block.color;
                 marker.textContent = "×" + block.count;
+                marker.setAttribute("aria-hidden", "true");
+                container.appendChild(marker);
+                hasMarker = true;
+            }
+        }
+        // Discreet stack counter badge for 2+ same-color tokens on home-path, safe stars, or finish
+        if (!hasMarker && elements.length >= 2) {
+            const dominant = Object.entries(colorCounts).sort((a, b) => b[1] - a[1])[0];
+            if (dominant && dominant[1] >= 2) {
+                const marker = document.createElement("span");
+                marker.className = "block-marker stack-count-badge " + dominant[0];
+                marker.textContent = "×" + dominant[1];
+                marker.setAttribute("aria-hidden", "true");
                 container.appendChild(marker);
             }
         }
@@ -1251,21 +1428,105 @@ function emettreTrajectoirePion(token, previousRect) {
     const dx = nextRect.left - previousRect.left;
     const dy = nextRect.top - previousRect.top;
     const skin = sanitizeSkinSelection(element.dataset.skin, element.dataset.flag);
-    const offsets = [-0.16, 0.18, 0.48];
-    offsets.forEach((progress, index) => {
+    const countsBySkin = {
+        voxel: 5,
+        cosmic: 5,
+        sakura: 5,
+        jade: 4,
+        gold: 4,
+        frost: 4,
+        neon: 4,
+        founder: 4,
+        flag: 3,
+        classic: 3
+    };
+    const count = countsBySkin[skin.skinId] || 3;
+    const isVoxel = skin.skinId === "voxel";
+    const isSakura = skin.skinId === "sakura";
+    const isCosmic = skin.skinId === "cosmic";
+
+    for (let index = 0; index < count; index++) {
+        const t = count > 1 ? index / (count - 1) : 0.5;
+        const spreadX = (index % 2 === 0 ? -1 : 1) * (isVoxel ? 6 + index * 2 : isSakura ? 8 + index * 2 : 4 + index * 1.5);
+        const spreadY = isSakura ? -4 - (index % 3) * 4 : isVoxel ? -8 - (index % 2) * 6 : -4 - (index % 3) * 2;
         const particle = document.createElement("span");
         particle.className = "skin-trail-particle";
         particle.dataset.skin = skin.skinId;
         particle.dataset.color = token.color;
         if (skin.skinFlag) particle.dataset.flag = skin.skinFlag;
-        particle.style.left = (previousRect.left + previousRect.width / 2 + dx * (0.25 + index * 0.25)) + "px";
-        particle.style.top = (previousRect.top + previousRect.height / 2 + dy * (0.25 + index * 0.25)) + "px";
-        particle.style.setProperty("--trail-dx", (dx * progress) + "px");
-        particle.style.setProperty("--trail-dy", (dy * progress - 5) + "px");
+        if (isCosmic && index === count - 1) particle.classList.add("is-comet");
+        if (isVoxel && index % 2 === 1) particle.classList.add("is-alt");
+        particle.style.left = (previousRect.left + previousRect.width / 2 + dx * (0.14 + t * 0.68)) + "px";
+        particle.style.top = (previousRect.top + previousRect.height / 2 + dy * (0.14 + t * 0.68)) + "px";
+        particle.style.setProperty("--trail-dx", (dx * 0.14 + spreadX) + "px");
+        particle.style.setProperty("--trail-dy", (dy * 0.12 + spreadY) + "px");
+        particle.style.setProperty("--trail-rot", ((index % 2 === 0 ? 1 : -1) * (25 + index * 22)) + "deg");
+        particle.style.animationDelay = (index * 24) + "ms";
         movementTrailLayer.appendChild(particle);
         particle.addEventListener("animationend", () => particle.remove(), { once: true });
-        setTimeout(() => particle.remove(), 400);
-    });
+        setTimeout(() => particle.remove(), 580);
+    }
+}
+
+function emettreAnneauAtterrissage(token) {
+    if (!ludoBoard || prefersReducedMotion() || !token) return;
+    const container = getTokenContainer(token);
+    if (!container) return;
+    const ring = document.createElement("span");
+    ring.className = "landing-ring";
+    ring.dataset.color = token.color;
+    ring.setAttribute("aria-hidden", "true");
+    container.appendChild(ring);
+    ring.addEventListener("animationend", () => ring.remove(), { once: true });
+    setTimeout(() => ring.remove(), 360);
+}
+
+function emettreOndeCapture(token) {
+    if (!ludoBoard || prefersReducedMotion() || !token) return;
+    const container = getTokenContainer(token);
+    if (container) {
+        const wave = document.createElement("span");
+        wave.className = "capture-shockwave";
+        wave.dataset.color = token.color;
+        wave.setAttribute("aria-hidden", "true");
+        container.appendChild(wave);
+        wave.addEventListener("animationend", () => wave.remove(), { once: true });
+        setTimeout(() => wave.remove(), 420);
+    }
+    const boardFrame = ludoBoard.closest(".board-frame");
+    if (boardFrame) {
+        boardFrame.classList.remove("board-shake");
+        void boardFrame.offsetWidth;
+        boardFrame.classList.add("board-shake");
+        setTimeout(() => boardFrame.classList.remove("board-shake"), 200);
+    }
+}
+
+function estHaptiqueActive() {
+    if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") return false;
+    if (prefersReducedMotion()) return false;
+    if (gameAudio && typeof gameAudio.getPreferences === "function") {
+        const prefs = gameAudio.getPreferences();
+        if (!prefs.masterEnabled || !prefs.sfxEnabled) return false;
+    }
+    return true;
+}
+
+function declencherHaptique(pattern) {
+    if (!estHaptiqueActive()) return;
+    try { navigator.vibrate(pattern); } catch (_) {}
+}
+
+function declencherFlashSix() {
+    declencherHaptique(25);
+    if (prefersReducedMotion()) return;
+    const well = document.getElementById("diceWell") || (diceCube ? diceCube.closest(".dice-well") : null);
+    if (well) {
+        well.classList.remove("six-flash");
+        void well.offsetWidth;
+        well.classList.add("six-flash");
+        setTimeout(() => well.classList.remove("six-flash"), 650);
+    }
 }
 
 /* Étape 4 : faire glisser les pions qui ont changé de case. */
@@ -1291,6 +1552,18 @@ function playFlip(previousRects, duration) {
 
     moved.forEach(({ element, dx, dy }) => {
         element.classList.add("is-sliding");
+        const parentCell = element.parentElement;
+        const homeZone = parentCell && parentCell.closest ? parentCell.closest(".home-zone") : null;
+        if (parentCell) parentCell.classList.add("has-sliding-token");
+        if (homeZone) homeZone.classList.add("has-sliding-token");
+        const tilt = dx < -1 ? 9 : dx > 1 ? -9 : (dy < 0 ? 4 : -4);
+        element.style.setProperty("--hop-tilt", tilt + "deg");
+        const cleanup = () => {
+            element.classList.remove("is-sliding");
+            element.style.removeProperty("--hop-tilt");
+            if (parentCell) parentCell.classList.remove("has-sliding-token");
+            if (homeZone) homeZone.classList.remove("has-sliding-token");
+        };
         const animation = element.animate(
             [
                 { transform: "translate(" + dx + "px, " + dy + "px)" },
@@ -1298,7 +1571,8 @@ function playFlip(previousRects, duration) {
             ],
             { duration, easing: "cubic-bezier(0.32, 1.12, 0.42, 1)" }
         );
-        animation.onfinish = () => element.classList.remove("is-sliding");
+        animation.onfinish = cleanup;
+        animation.oncancel = cleanup;
     });
     return true;
 }
@@ -1306,14 +1580,24 @@ function playFlip(previousRects, duration) {
 /* Petite animation sur le visuel d'un pion (impact, saut, atterrissage). */
 function animateTokenBody(color, tokenIndex, className, duration) {
     if (!ludoBoard || prefersReducedMotion()) return;
-    const body = ludoBoard.querySelector(
-        '.game-token[data-color="' + color + '"][data-token-index="' + tokenIndex + '"] .token'
+    const wrapper = ludoBoard.querySelector(
+        '.game-token[data-color="' + color + '"][data-token-index="' + tokenIndex + '"]'
     );
-    if (!body) return;
-    body.classList.remove(className);
-    void body.offsetWidth;
-    body.classList.add(className);
-    setTimeout(function () { body.classList.remove(className); }, duration);
+    if (!wrapper) return;
+    const body = wrapper.querySelector(".token");
+    const shadow = wrapper.querySelector(".token-shadow");
+    if (body) {
+        body.classList.remove(className);
+        void body.offsetWidth;
+        body.classList.add(className);
+        setTimeout(function () { body.classList.remove(className); }, duration);
+    }
+    if (shadow && (className === "hopping" || className === "exiting-base" || className === "captured")) {
+        shadow.classList.remove("shadow-" + className);
+        void shadow.offsetWidth;
+        shadow.classList.add("shadow-" + className);
+        setTimeout(function () { shadow.classList.remove("shadow-" + className); }, duration);
+    }
 }
 
 
@@ -1324,6 +1608,7 @@ function animateTokenBody(color, tokenIndex, className, duration) {
 function updateLegalMoveHighlights() {
     if (!ludoBoard) return;
     ludoBoard.querySelectorAll(".game-token").forEach(el => el.classList.remove("legal-move"));
+    ludoBoard.querySelectorAll(".has-legal-move").forEach(el => el.classList.remove("has-legal-move"));
     if (!gameState.diceRolled || gameState.winner) return;
 
     const color = currentPlayerColor();
@@ -1332,8 +1617,14 @@ function updateLegalMoveHighlights() {
         const element = ludoBoard.querySelector(
             '.game-token[data-color="' + color + '"][data-token-index="' + move.tokenIndex + '"]'
         );
-        if (element) element.classList.add("legal-move");
+        if (element) {
+            element.classList.add("legal-move");
+            if (element.parentElement) element.parentElement.classList.add("has-legal-move");
+            const homeZone = element.closest ? element.closest(".home-zone") : null;
+            if (homeZone) homeZone.classList.add("has-legal-move");
+        }
     });
+    syncBoard3D();
 }
 
 function handleTokenSelection(color, tokenIndex) {
@@ -1400,12 +1691,13 @@ function getMovementPath(fromPosition, toPosition) {
 
 async function animateTokenMovement(token, fromPosition, toPosition, idPartie) {
     const path = getMovementPath(fromPosition, toPosition);
+    const activeSkinId = (skinPourJoueur(token.color) || {}).skinId || "classic";
 
     if (prefersReducedMotion()) {
         if (fromPosition === -1) {
-            jouerSonAudio("playTokenExit");
+            jouerSonAudio("playTokenExit", activeSkinId);
         } else {
-            path.forEach((_, index) => jouerSonAudio("playTokenStep", index * MOVE_STEP_MS));
+            path.forEach((_, index) => jouerSonAudio("playTokenStep", index * MOVE_STEP_MS, activeSkinId));
         }
         setTokenPosition(token, toPosition);
         renderTokens();
@@ -1414,31 +1706,50 @@ async function animateTokenMovement(token, fromPosition, toPosition, idPartie) {
 
     /* Sortie de base : un seul grand glissement + atterrissage. */
     if (fromPosition === -1) {
-        jouerSonAudio("playTokenExit");
+        jouerSonAudio("playTokenExit", activeSkinId);
         const before = captureTokenRects();
         setTokenPosition(token, 0);
         renderTokens();
+        if (window.LudoBoard3D && window.LudoBoard3D.isReady()) {
+            window.LudoBoard3D.animateStep(token.color, token.tokenIndex, -1, 0, BASE_EXIT_MS);
+        }
         playFlip(before, BASE_EXIT_MS);
         emettreTrajectoirePion(token, before.get(token.id));
         animateTokenBody(token.color, token.tokenIndex, "exiting-base", BASE_EXIT_MS);
         await sleep(BASE_EXIT_MS);
         if (!partieActive(idPartie)) return;
+        if (window.LudoBoard3D && window.LudoBoard3D.isReady()) {
+            window.LudoBoard3D.animateLanding(token.color, token.tokenIndex);
+        }
+        emettreAnneauAtterrissage(token);
         animateTokenBody(token.color, token.tokenIndex, "landing", 260);
         await sleep(160);
         return;
     }
 
     /* Déplacement normal : une case à la fois, chacune animée. */
-    for (const position of path) {
+    for (let i = 0; i < path.length; i++) {
+        const position = path[i];
+        const prevPos = i === 0 ? fromPosition : path[i - 1];
         if (!partieActive(idPartie)) return;
-        jouerSonAudio("playTokenStep");
+        jouerSonAudio("playTokenStep", 0, activeSkinId);
         const before = captureTokenRects();
         setTokenPosition(token, position);
         renderTokens();
+        if (window.LudoBoard3D && window.LudoBoard3D.isReady()) {
+            window.LudoBoard3D.animateStep(token.color, token.tokenIndex, prevPos, position, MOVE_STEP_MS);
+        }
         playFlip(before, MOVE_STEP_MS);
         emettreTrajectoirePion(token, before.get(token.id));
         animateTokenBody(token.color, token.tokenIndex, "hopping", MOVE_STEP_MS);
         await sleep(MOVE_STEP_MS);
+        if (i === path.length - 1 && partieActive(idPartie)) {
+            if (window.LudoBoard3D && window.LudoBoard3D.isReady()) {
+                window.LudoBoard3D.animateLanding(token.color, token.tokenIndex);
+            }
+            emettreAnneauAtterrissage(token);
+            animateTokenBody(token.color, token.tokenIndex, "landing", 260);
+        }
     }
 }
 
@@ -1493,9 +1804,17 @@ async function deplacerPion(color, tokenIndex, targetPosition) {
         return false;
     }
 
+    if (window.LudoBoard3D && typeof window.LudoBoard3D.clearGhostTarget === "function") {
+        window.LudoBoard3D.clearGhostTarget();
+    }
     /* --- Animation du déplacement (mute token.position case par case) --- */
     await animateTokenMovement(token, fromPosition, targetPosition, idPartie);
     if (!partieActive(idPartie)) return false;
+
+    const preCapturePositions = new Map();
+    if (gameState && Array.isArray(gameState.tokens)) {
+        gameState.tokens.forEach(t => { if (t && t.id) preCapturePositions.set(t.id, t.position); });
+    }
 
     /* Les positions intermédiaires servent uniquement à l'animation. */
     setTokenPosition(token, fromPosition);
@@ -1532,9 +1851,20 @@ async function deplacerPion(color, tokenIndex, targetPosition) {
     }
 
     if (captureEvent) {
-        jouerSonAudio("playCapture");
+        const capCount = Array.isArray(captureEvent.tokens) ? captureEvent.tokens.length : 1;
+        recordMatchCapture(color, capCount);
+        declencherHaptique(40);
+        jouerSonAudio("playCapture", (skinPourJoueur(color) || {}).skinId || "classic");
+        emettreOndeCapture(token);
         animateTokenBody(color, tokenIndex, "hit", 300);
         const before = captureTokenRects();
+        captureEvent.tokens.forEach(victim => {
+            if (window.LudoBoard3D && window.LudoBoard3D.isReady()) {
+                const vId = victim.color + "-" + victim.tokenIndex;
+                const vFrom = preCapturePositions.has(vId) ? preCapturePositions.get(vId) : 0;
+                window.LudoBoard3D.animateCapture(victim.color, victim.tokenIndex, vFrom, CAPTURE_RETURN_MS, color);
+            }
+        });
         renderTokens();
         playFlip(before, CAPTURE_RETURN_MS);
         captureEvent.tokens.forEach(victim => {
@@ -1593,10 +1923,15 @@ function terminerPartie(color) {
     if (winSoundPartieId !== partieId) {
         winSoundPartieId = partieId;
         jouerSonAudio("playWin");
+        declencherHaptique([30, 40, 60]);
     }
     annulerBot();
     stopAutoSix();
+    if (typeof clearOnlineTurnTimer === "function") clearOnlineTurnTimer();
     const resultatClasseEnregistre = enregistrerResultatClasse(color);
+    if (typeof enregistrerStatsRetentionFinPartie === "function") {
+        enregistrerStatsRetentionFinPartie(color);
+    }
     if (diceButton) diceButton.disabled = true;
     if (diceButtonLabel) diceButtonLabel.textContent = "PARTIE TERMINÉE";
     hideBonusBadge();
@@ -1747,12 +2082,15 @@ function restaurerInterfaceApresErreurMove(
 
 function restaurerInterfaceApresErreurRoll(message, previousDiceFace, previousResult) {
     if (gameState) gameState.isRolling = false;
-    if (diceCube) {
-        diceCube.classList.remove("rolling", "settled");
-        if (Number.isInteger(previousDiceFace) && previousDiceFace >= 1 && previousDiceFace <= 6) {
-            setDiceFace(previousDiceFace);
-        }
-    }
+    const isDash = previousResult === "—";
+    const restoreVal = (Number.isInteger(previousDiceFace) && previousDiceFace >= 1 && previousDiceFace <= 6)
+        ? previousDiceFace
+        : 1;
+    syncDisplayedDie(restoreVal, {
+        isReset: isDash,
+        updateLastBadge: false,
+        ownerColor: currentPlayerColor()
+    });
     if (lastResultValue) lastResultValue.textContent = previousResult;
     if (diceButton) diceButton.removeAttribute("aria-busy");
     updateActionPanel();
@@ -1769,14 +2107,91 @@ function restaurerInterfaceApresErreurRoll(message, previousDiceFace, previousRe
    elle ne décide de rien.
    ============================================================ */
 
+const DICE_CSS_TRANSFORMS = {
+    1: "rotateX(-12deg) rotateY(14deg) rotateX(0deg) rotateY(0deg)",
+    2: "rotateX(-12deg) rotateY(14deg) rotateY(-90deg)",
+    3: "rotateX(-12deg) rotateY(14deg) rotateX(-90deg)",
+    4: "rotateX(-12deg) rotateY(14deg) rotateX(90deg)",
+    5: "rotateX(-12deg) rotateY(14deg) rotateY(90deg)",
+    6: "rotateX(-12deg) rotateY(14deg) rotateY(180deg)"
+};
+
+function applyCubeElementFace(hostEl, safeVal) {
+    if (!hostEl) return;
+    hostEl.dataset.value = String(safeVal);
+    const cube3d = hostEl.querySelector(".dice-cube-3d");
+    if (cube3d) {
+        cube3d.style.transform = DICE_CSS_TRANSFORMS[safeVal] || DICE_CSS_TRANSFORMS[1];
+    } else {
+        const activePips = new Set(DICE_PIP_PATTERNS[safeVal] || []);
+        hostEl.querySelectorAll(".pip").forEach(function (pip, index) {
+            pip.classList.toggle("active", activePips.has(index + 1));
+        });
+    }
+}
+
+/* Source de vérité visuelle UNIQUE pour tous les dés (3D plateau + cube HTML + badge Dernier + Mode Table) */
+function syncDisplayedDie(value, options) {
+    const opts = options && typeof options === "object" ? options : {};
+    const safeVal = Math.min(6, Math.max(1, Math.round(Number(value) || 1)));
+    const showDash = Boolean(opts.isReset);
+
+    // 1. Dé cube HTML à droite (#diceCube / .dice-cube-3d)
+    if (diceCube) {
+        if (opts.clearClasses !== false) {
+            diceCube.classList.remove("rolling");
+        }
+        applyCubeElementFace(diceCube, safeVal);
+        if (opts.animateSettle && !prefersReducedMotion()) {
+            diceCube.classList.remove("settled");
+            void diceCube.offsetWidth;
+            diceCube.classList.add("settled");
+        } else if (opts.clearClasses !== false) {
+            diceCube.classList.remove("settled");
+        }
+    }
+    if (diceValueText) diceValueText.textContent = "Résultat du dé : " + safeVal;
+
+    // 2. Badge "Dernier : X"
+    if (opts.updateLastBadge !== false && lastResultValue) {
+        lastResultValue.textContent = showDash ? "—" : String(safeVal);
+    }
+
+    // 3. Dock du joueur actif en Mode Table (Pass & Play)
+    if (opts.ownerColor) {
+        document.querySelectorAll('.table-dock[data-color="' + opts.ownerColor + '"] .table-dice-cube').forEach(function (dockCube) {
+            if (opts.clearClasses !== false) dockCube.classList.remove("is-rolling");
+            applyCubeElementFace(dockCube, safeVal);
+            if (opts.animateSettle && !prefersReducedMotion()) {
+                dockCube.classList.remove("is-settled");
+                void dockCube.offsetWidth;
+                dockCube.classList.add("is-settled");
+            } else if (opts.clearClasses !== false) {
+                dockCube.classList.remove("is-settled");
+            }
+        });
+    } else if (showDash) {
+        document.querySelectorAll(".table-dock .table-dice-cube").forEach(function (dockCube) {
+            dockCube.classList.remove("is-rolling", "is-settled");
+            applyCubeElementFace(dockCube, 1);
+        });
+    }
+
+    // 4. Dé 3D Three.js au centre du plateau
+    if (opts.rollBoard3D && window.LudoBoard3D && typeof window.LudoBoard3D.isReady === "function" && window.LudoBoard3D.isReady()) {
+        window.LudoBoard3D.rollDie(safeVal);
+    }
+
+    return safeVal;
+}
+window.syncDisplayedDie = syncDisplayedDie;
+
 function setDiceFace(value) {
-    if (!diceCube) return;
-    diceCube.dataset.value = value;
-    const activePips = new Set(DICE_PIP_PATTERNS[value] || []);
-    diceCube.querySelectorAll(".pip").forEach(function (pip, index) {
-        pip.classList.toggle("active", activePips.has(index + 1));
-    });
-    if (diceValueText) diceValueText.textContent = "Résultat du dé : " + value;
+    applyCubeElementFace(diceCube, Math.min(6, Math.max(1, Math.round(Number(value) || 1))));
+    if (diceValueText) {
+        const safeVal = Math.min(6, Math.max(1, Math.round(Number(value) || 1)));
+        diceValueText.textContent = "Résultat du dé : " + safeVal;
+    }
 }
 
 /* Intervalles de plus en plus longs : le dé ralentit progressivement. */
@@ -1836,30 +2251,34 @@ async function lancerDe(lancePourLeBot) {
     if (diceButtonLabel) diceButtonLabel.textContent = "LE DÉ ROULE...";
     setGameMessage("Le dé roule…");
 
-    /* === 2. ANIMATION purement visuelle. === */
+    /* === 2. ANIMATION purement visuelle (460ms fluide vers la face tirée). === */
     if (diceCube && !prefersReducedMotion()) {
-        diceCube.classList.remove("rolling");
+        diceCube.classList.remove("rolling", "settled");
         void diceCube.offsetWidth;
         diceCube.classList.add("rolling");
 
-        const timeline = buildDiceTimeline(DICE_ANIMATION_MS);
-        for (const interval of timeline) {
-            if (!partieActive(idPartie)) return;
-            setDiceFace(Math.floor(Math.random() * 6) + 1);
-            await sleep(interval);
+        if (diceCube.querySelector(".dice-cube-3d")) {
+            await sleep(DICE_ANIMATION_MS);
+        } else {
+            const timeline = buildDiceTimeline(DICE_ANIMATION_MS);
+            for (const interval of timeline) {
+                if (!partieActive(idPartie)) return;
+                setDiceFace(Math.floor(Math.random() * 6) + 1);
+                await sleep(interval);
+            }
         }
     }
 
     if (!partieActive(idPartie)) return;
 
-    /* === 3. La face affichée est celle du moteur, toujours. === */
-    setDiceFace(value);
-    if (diceCube) {
-        diceCube.classList.remove("rolling");
-        diceCube.classList.remove("settled");
-        void diceCube.offsetWidth;
-        diceCube.classList.add("settled");
-    }
+    /* === 3. Synchronisation stricte : dé 3D plateau + cube HTML + badge Dernier + dock Table === */
+    syncDisplayedDie(value, {
+        rollBoard3D: true,
+        animateSettle: true,
+        ownerColor: color,
+        updateLastBadge: true
+    });
+    if (value === 6) declencherFlashSix();
     let result;
     try {
         result = moteurRoll.call(window.LudoGame, gameState, {
@@ -1885,6 +2304,7 @@ async function lancerDe(lancePourLeBot) {
 
     synchroniserEtatDepuisMoteur(result.state);
     gameState.isRolling = false;
+    recordMatchRoll(color, value);
     if (lastResultValue) lastResultValue.textContent = value;
     if (diceButton) diceButton.removeAttribute("aria-busy");
     addHistoryEntry(color, "<strong>" + nomCourt(color) + "</strong> obtient un " + value);
@@ -1934,19 +2354,199 @@ async function lancerDe(lancePourLeBot) {
 
 
 /* ============================================================
-   18. OVERLAY VICTOIRE
+   18. OVERLAY VICTOIRE / PODIUM & STATS DU MATCH
    ============================================================ */
+
+let matchStats = { captures: 0, sixes: 0, turns: 0, byColor: {} };
+let confettiCleanupTimer = null;
+let lastWinnerShareText = "";
+
+function resetMatchStats() {
+    matchStats = { captures: 0, sixes: 0, turns: 0, byColor: {} };
+}
+
+function recordMatchRoll(color, value) {
+    matchStats.turns += 1;
+    if (value === 6) matchStats.sixes += 1;
+    if (color) {
+        if (!matchStats.byColor[color]) matchStats.byColor[color] = { captures: 0, sixes: 0, turns: 0 };
+        matchStats.byColor[color].turns += 1;
+        if (value === 6) matchStats.byColor[color].sixes += 1;
+    }
+}
+
+function recordMatchCapture(color, count) {
+    const n = Math.max(1, Number(count) || 1);
+    matchStats.captures += n;
+    if (color) {
+        if (!matchStats.byColor[color]) matchStats.byColor[color] = { captures: 0, sixes: 0, turns: 0 };
+        matchStats.byColor[color].captures += n;
+    }
+}
+
+function getCountryEmojiForPlayer(color) {
+    if (!estPartieLocale()) {
+        const onlineP = onlineSession.players.find(p => p.color === color);
+        if (onlineP && onlineP.country && typeof getCountryEntry === "function") {
+            return getCountryEntry(onlineP.country).emoji;
+        }
+        if (color === onlineSession.myColor && playerProfile && typeof getCountryEntry === "function") {
+            return getCountryEntry(playerProfile.country).emoji;
+        }
+        return "";
+    }
+    if (!estBot(color) && MATCH_CONFIG.modeId !== "four-players" && color === selectedPlayerColor
+        && playerProfile && typeof getCountryEntry === "function") {
+        return getCountryEntry(playerProfile.country).emoji;
+    }
+    return "";
+}
+
+function isCreatorForPodium(color) {
+    if (!estPartieLocale()) {
+        const onlineP = onlineSession.players.find(p => p.color === color);
+        return Boolean(onlineP && onlineP.isCreator === true);
+    }
+    return Boolean(!estBot(color) && isCreatorVerified && MATCH_CONFIG.modeId !== "four-players" && color === selectedPlayerColor);
+}
+
+function launchWinnerConfetti() {
+    const container = document.getElementById("winnerConfetti");
+    if (!container) return;
+    clearTimeout(confettiCleanupTimer);
+    confettiCleanupTimer = null;
+    container.replaceChildren();
+    if (prefersReducedMotion()) return;
+
+    const palette = ["#E55342", "#3FA65B", "#3B74C4", "#EAB12D", "#F4D06F", "#FFFFFF"];
+    const frag = document.createDocumentFragment();
+    const count = 42;
+    for (let i = 0; i < count; i++) {
+        const el = document.createElement("span");
+        el.className = "confetti-piece";
+        const left = (Math.random() * 96 + 2).toFixed(2);
+        const dur = (1.7 + Math.random() * 1.1).toFixed(2);
+        const delay = (Math.random() * 0.45).toFixed(2);
+        const drift = ((Math.random() - 0.5) * 140).toFixed(0);
+        const spin = ((Math.random() > 0.5 ? 1 : -1) * (360 + Math.random() * 480)).toFixed(0);
+        el.style.left = left + "%";
+        el.style.backgroundColor = palette[i % palette.length];
+        el.style.setProperty("--dur", dur + "s");
+        el.style.setProperty("--delay", delay + "s");
+        el.style.setProperty("--drift", drift + "px");
+        el.style.setProperty("--spin", spin + "deg");
+        frag.appendChild(el);
+    }
+    container.appendChild(frag);
+    confettiCleanupTimer = setTimeout(() => {
+        confettiCleanupTimer = null;
+        container.replaceChildren();
+    }, 3200);
+}
+
+function renderWinnerPodium(winnerColor) {
+    const podiumEl = document.getElementById("winnerPodium");
+    if (!podiumEl) return;
+    podiumEl.replaceChildren();
+
+    const active = gameState ? turnOrderForState(gameState) : PLAYER_ORDER.slice();
+    const ranked = active.map(color => {
+        const arrived = nombreArrives(color);
+        const progress = (gameState && Array.isArray(gameState.tokens))
+            ? gameState.tokens
+                .filter(t => t.color === color)
+                .reduce((sum, t) => sum + (t.position >= 0 ? t.position + 1 : 0), 0)
+            : 0;
+        return { color, arrived, progress, isWinner: color === winnerColor };
+    }).sort((a, b) => {
+        if (a.isWinner !== b.isWinner) return a.isWinner ? -1 : 1;
+        if (b.arrived !== a.arrived) return b.arrived - a.arrived;
+        return b.progress - a.progress;
+    });
+
+    const top = ranked.slice(0, Math.min(3, ranked.length));
+    const displayOrder = top.length >= 3 ? [top[1], top[0], top[2]] : top;
+    podiumEl.classList.toggle("is-duel", top.length <= 2);
+
+    const medals = { 1: "🥇", 2: "🥈", 3: "🥉" };
+    displayOrder.forEach(item => {
+        const rank = top.indexOf(item) + 1;
+        const slot = document.createElement("div");
+        slot.className = "podium-slot rank-" + rank;
+
+        const avatar = document.createElement("div");
+        avatar.className = "podium-avatar " + item.color;
+        const displayName = nomComplet(item.color);
+        avatar.textContent = (displayName || item.color)[0].toUpperCase();
+        const flag = getCountryEmojiForPlayer(item.color);
+        if (flag) {
+            const flagEl = document.createElement("span");
+            flagEl.className = "podium-flag";
+            flagEl.textContent = flag;
+            flagEl.setAttribute("aria-hidden", "true");
+            avatar.appendChild(flagEl);
+        }
+
+        const nameEl = document.createElement("span");
+        nameEl.className = "podium-player-name";
+        nameEl.textContent = displayName;
+        nameEl.title = displayName;
+
+        const metaEl = document.createElement("div");
+        metaEl.className = "podium-player-meta";
+        if (isCreatorForPodium(item.color)) {
+            metaEl.appendChild(createFounderBadgeEl(true));
+        }
+        const skinSel = skinPourJoueur(item.color);
+        const skinDef = SKIN_CATALOG[(skinSel && skinSel.skinId) || "classic"];
+        if (skinDef && skinDef.name) {
+            const skinEl = document.createElement("span");
+            skinEl.className = "podium-skin-tag";
+            skinEl.textContent = skinDef.name.replace(" V2", "");
+            metaEl.appendChild(skinEl);
+        }
+
+        const step = document.createElement("div");
+        step.className = "podium-step";
+        const rankNum = document.createElement("span");
+        rankNum.className = "podium-rank-num";
+        rankNum.textContent = (medals[rank] || "") + " " + rank + (rank === 1 ? "er" : "e");
+        const score = document.createElement("span");
+        score.className = "podium-score";
+        score.textContent = item.arrived + "/4 pions";
+        step.append(rankNum, score);
+
+        slot.append(avatar, nameEl, metaEl, step);
+        podiumEl.appendChild(slot);
+    });
+}
 
 function showWinnerOverlay(color) {
     if (!winnerOverlay) return;
     clearTimeout(winnerOverlayTimer);
     winnerOverlayTimer = null;
     const idPartie = partieId;
-    if (winnerName) winnerName.textContent = nomComplet(color);
+    const winLabel = nomComplet(color);
+    if (winnerName) winnerName.textContent = winLabel;
     if (winnerColorDot) winnerColorDot.className = "winner-color-dot " + color;
+
+    renderWinnerPodium(color);
+
+    const capEl = document.getElementById("winnerStatCaptures");
+    const sixEl = document.getElementById("winnerStatSixes");
+    const turnEl = document.getElementById("winnerStatTurns");
+    if (capEl) capEl.textContent = String(matchStats.captures);
+    if (sixEl) sixEl.textContent = String(matchStats.sixes);
+    if (turnEl) turnEl.textContent = String(matchStats.turns);
+
+    lastWinnerShareText = "🏆 " + winLabel + " a gagné sur monludo ! ("
+        + matchStats.captures + " captures, " + matchStats.sixes + " six, " + matchStats.turns + " tours) — Viens jouer : "
+        + window.location.origin + "/";
+
     if (typeof actualiserUiRevanche === "function") actualiserUiRevanche();
     winnerOverlay.hidden = false;
     winnerOverlay.setAttribute("aria-hidden", "false");
+    launchWinnerConfetti();
     requestAnimationFrame(function () {
         if (partieActive(idPartie)) winnerOverlay.classList.add("show");
     });
@@ -1956,6 +2556,10 @@ function hideWinnerOverlay() {
     if (!winnerOverlay) return;
     clearTimeout(winnerOverlayTimer);
     winnerOverlayTimer = null;
+    clearTimeout(confettiCleanupTimer);
+    confettiCleanupTimer = null;
+    const confettiEl = document.getElementById("winnerConfetti");
+    if (confettiEl) confettiEl.replaceChildren();
     winnerOverlay.classList.remove("show");
     winnerOverlay.setAttribute("aria-hidden", "true");
     const idPartie = partieId;
@@ -1963,6 +2567,29 @@ function hideWinnerOverlay() {
         winnerOverlayTimer = null;
         if (partieActive(idPartie)) winnerOverlay.hidden = true;
     }, 300);
+}
+
+const shareResultBtn = document.getElementById("shareResultBtn");
+if (shareResultBtn) {
+    shareResultBtn.addEventListener("click", async function () {
+        const text = lastWinnerShareText || ("Viens jouer à monludo ! " + window.location.origin + "/");
+        if (navigator.share) {
+            try {
+                await navigator.share({ title: "monludo", text, url: window.location.origin + "/" });
+                return;
+            } catch (err) {
+                if (err && err.name === "AbortError") return;
+            }
+        }
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(text);
+                showToast("Résultat copié ! Colle-le sur WhatsApp ou Discord.");
+                return;
+            }
+        } catch (_) {}
+        showToast("Partage prêt : " + text.slice(0, 72) + "…");
+    });
 }
 
 
@@ -1983,24 +2610,24 @@ function recommencerPartie() {
 
     hideWinnerOverlay();
     hideBonusBadge();
+    resetMatchStats();
     gameState = createInitialState(MATCH_CONFIG.activePlayers);
     if (selectedModeId === "1v1" || selectedModeId === "1v1-ranked") {
         gameState.currentPlayerIndex = gameState.activePlayers.indexOf(selectedPlayerColor);
     }
     demarrerNouveauMatch();
 
-    if (diceCube) {
-        diceCube.classList.remove("rolling");
-        diceCube.classList.remove("settled");
+    syncDisplayedDie(1, { isReset: true, updateLastBadge: true });
+    if (window.LudoBoard3D && window.LudoBoard3D.isReady()) {
+        syncBoard3DSkins();
+        window.LudoBoard3D.reset(gameState);
     }
-    setDiceFace(1);
 
     if (diceButton) {
         diceButton.disabled = false;
         diceButton.removeAttribute("aria-busy");
     }
     if (diceButtonLabel) diceButtonLabel.textContent = "LANCER LE DÉ";
-    if (lastResultValue) lastResultValue.textContent = "—";
     if (gameModeLabel)   gameModeLabel.textContent = MATCH_CONFIG.label;
 
     updatePlayerPanel();
@@ -2086,11 +2713,11 @@ function reprendrePartieLocale() {
     if (restartButton) restartButton.hidden = false;
     if (newGameButton) newGameButton.hidden = false;
     if (gameModeLabel) gameModeLabel.textContent = MATCH_CONFIG.label;
-    if (diceCube) diceCube.classList.remove("rolling", "settled");
-    setDiceFace(gameState.diceValue || 1);
-    if (lastResultValue) lastResultValue.textContent = gameState.diceRolled
-        ? String(gameState.diceValue)
-        : "—";
+    syncDisplayedDie(gameState.diceValue || 1, {
+        isReset: !gameState.diceRolled,
+        updateLastBadge: true,
+        ownerColor: currentPlayerColor()
+    });
     createBoard();
     renderHistory();
     updatePlayerPanel();
@@ -2201,139 +2828,245 @@ function definirAttributsSkin(element, skinSelection) {
     if (skin.skinFlag) element.dataset.flag = skin.skinFlag;
 }
 
+let shopInspectedSkinId = "classic";
+
+const SHOP_SKIN_SWATCHES = {
+    classic: "linear-gradient(135deg, #FBF8F2 0%, #E54534 100%)",
+    frost:   "linear-gradient(135deg, #FFFFFF 0%, #63B8E8 100%)",
+    gold:    "linear-gradient(135deg, #FFE07D 0%, #B8860B 100%)",
+    flag:    "linear-gradient(135deg, #E02D2D 0%, #159B4F 55%, #FFD618 100%)",
+    neon:    "linear-gradient(135deg, #0F1622 25%, #38E8FF 100%)",
+    voxel:   "linear-gradient(135deg, #4FA83B 0%, #B8844A 100%)",
+    cosmic:  "linear-gradient(135deg, #161B4A 20%, #F0C954 100%)",
+    jade:    "linear-gradient(135deg, #1D8A68 0%, #CBB692 100%)",
+    sakura:  "linear-gradient(135deg, #F4A6BE 0%, #C9A66B 100%)",
+    founder: "linear-gradient(135deg, #141418 22%, #F0C954 100%)"
+};
+
+const SHOP_SHORT_LABELS = {
+    classic: "Classique",
+    frost:   "Noël Givré",
+    gold:    "Or Impérial",
+    flag:    "Drapeau",
+    neon:    "Néon",
+    voxel:   "Voxel",
+    cosmic:  "Cosmique",
+    jade:    "Jade",
+    sakura:  "Sakura",
+    founder: "Fondateur"
+};
+
+const shopThumbMap = new Map();
+let shopThumbRafId = 0;
+
+function shopThumbKey(skinId, color, flag) {
+    return String(skinId || "classic") + ":" + String(color || "red") + ":" + String(flag || "BF");
+}
+
+function applyShopThumbnailsToDom() {
+    if (!skinsGrid) return;
+    skinsGrid.querySelectorAll(".shop-armory-item[data-skin]").forEach(card => {
+        const sid = card.dataset.skin;
+        const img = card.querySelector(".shop-armory-thumb");
+        if (!img) return;
+        const url = shopThumbMap.get(shopThumbKey(sid, shopPreviewColor, shopFlagSelection));
+        if (url) {
+            if (img.getAttribute("src") !== url) img.src = url;
+            img.hidden = false;
+            card.classList.add("has-thumb");
+        } else {
+            img.hidden = true;
+            card.classList.remove("has-thumb");
+        }
+    });
+}
+
+function refreshShopThumbnails() {
+    if (!shopModal || shopModal.hidden) return;
+    if (!window.LudoShop3D || typeof window.LudoShop3D.generateThumbnails !== "function") return;
+    if (!window.LudoShop3D.isMounted || !window.LudoShop3D.isMounted()) return;
+    if (shopThumbRafId) cancelAnimationFrame(shopThumbRafId);
+    shopThumbRafId = requestAnimationFrame(() => {
+        shopThumbRafId = 0;
+        if (!shopModal || shopModal.hidden) return;
+        if (!window.LudoShop3D || !window.LudoShop3D.isMounted()) return;
+        const ids = Object.keys(SKIN_CATALOG);
+        const generated = window.LudoShop3D.generateThumbnails(ids, shopPreviewColor, shopFlagSelection) || {};
+        Object.entries(generated).forEach(([sid, dataUrl]) => {
+            if (dataUrl) shopThumbMap.set(shopThumbKey(sid, shopPreviewColor, shopFlagSelection), dataUrl);
+        });
+        applyShopThumbnailsToDom();
+    });
+}
+
+function equiperSkinSelection(selection, skin, shopStatusEl) {
+    try {
+        localStorage.setItem(EQUIPPED_SKIN_KEY, JSON.stringify(selection));
+    } catch (error) {
+        skinStorageWarning = error;
+        console.error("LUDO — impossible d’enregistrer le skin équipé :", error);
+        if (shopStatusEl) shopStatusEl.textContent = "Le choix n’a pas pu être enregistré sur cet appareil.";
+        showToast("Skin non enregistré : vérifie les permissions de stockage du navigateur.");
+        return false;
+    }
+    equippedSkinSelection = selection;
+    skinStorageWarning = null;
+    if (typeof markSkinTested === "function") markSkinTested(selection.skinId);
+    if (shopStatusEl) shopStatusEl.textContent = skin.name + " équipé pour tes parties locales.";
+    appliquerSkinsPlateau();
+    renderTokens();
+    renderShop();
+    if (typeof refreshProfileModal === "function") refreshProfileModal();
+    return true;
+}
+
+function updateShopInspector() {
+    const skin = SKIN_CATALOG[shopInspectedSkinId] || SKIN_CATALOG.classic;
+    if (!skin) return;
+    const selection = sanitizeSkinSelection(
+        shopInspectedSkinId,
+        shopInspectedSkinId === "flag" ? shopFlagSelection : null
+    );
+    const isFounderExclusive = skin.exclusive === "founder";
+    const isLocked = Boolean(isFounderExclusive && !isCreatorVerified);
+    const isEquipped = !isLocked
+        && equippedSkinSelection.skinId === selection.skinId
+        && equippedSkinSelection.skinFlag === selection.skinFlag;
+
+    const nameEl = document.getElementById("shopSelectedName");
+    const descEl = document.getElementById("shopSelectedDesc");
+    const incEl = document.getElementById("shopSelectedIncludes");
+    const rarEl = document.getElementById("shopStageRarity");
+    const equipBtn = document.getElementById("shopEquipBtn");
+    const flagBar = document.getElementById("shopFlagBar");
+    const colorBar = document.getElementById("shopColorBar");
+
+    if (nameEl) nameEl.textContent = skin.name;
+    if (descEl) descEl.textContent = skin.description || "";
+    if (incEl) incEl.textContent = skin.includes || "Maison + Couloir + Pions 3D";
+    if (rarEl) {
+        rarEl.className = "shop-stage-rarity shop-rarity-badge rarity-" + (skin.rarityClass || "classic");
+        rarEl.textContent = skin.rarity || "Classique";
+    }
+    if (equipBtn) {
+        equipBtn.textContent = isLocked ? "Réservé Fondateur" : (isEquipped ? "Équipé ✓" : "Équiper");
+        equipBtn.disabled = isEquipped || isLocked;
+        equipBtn.classList.toggle("is-locked", isLocked);
+        equipBtn.setAttribute("aria-pressed", String(isEquipped));
+    }
+    if (colorBar) {
+        colorBar.querySelectorAll("[data-preview-color]").forEach(btn => {
+            const active = btn.dataset.previewColor === shopPreviewColor;
+            btn.classList.toggle("active", active);
+            btn.setAttribute("aria-pressed", String(active));
+        });
+    }
+    if (flagBar) {
+        const showFlags = selection.skinId === "flag";
+        flagBar.hidden = !showFlags;
+        if (showFlags) {
+            flagBar.replaceChildren();
+            Object.values(FLAG_CATALOG).forEach(flag => {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.className = "shop-flag-chip" + (flag.code === shopFlagSelection ? " active" : "");
+                button.dataset.flagChoice = flag.code;
+                button.setAttribute("aria-pressed", String(flag.code === shopFlagSelection));
+                button.textContent = flag.emoji + " " + flag.name;
+                button.addEventListener("click", () => {
+                    shopFlagSelection = flag.code;
+                    if (window.LudoShop3D) window.LudoShop3D.setFlag(flag.code);
+                    updateShopInspector();
+                    refreshShopThumbnails();
+                });
+                flagBar.appendChild(button);
+            });
+        }
+    }
+}
+
 function creerCarteSkin(skinId, skin) {
     const selection = sanitizeSkinSelection(skinId, skinId === "flag" ? shopFlagSelection : null);
-    const card = document.createElement("article");
-    card.className = "shop-skin-card";
-    card.dataset.skin = selection.skinId;
-    card.dataset.previewColor = shopPreviewColor;
-    if (selection.skinFlag) card.dataset.flag = selection.skinFlag;
-    card.classList.toggle("equipped", equippedSkinSelection.skinId === selection.skinId
-        && equippedSkinSelection.skinFlag === selection.skinFlag);
-
-    const top = document.createElement("div");
-    top.className = "shop-skin-card-top";
-
-    const preview = document.createElement("div");
-    preview.className = "shop-skin-preview";
-    const base = document.createElement("div");
-    base.className = "shop-preview-base";
-    definirAttributsSkin(base, selection);
-    for (let index = 0; index < 4; index++) {
-        const slot = document.createElement("span");
-        slot.className = "shop-preview-slot";
-        base.appendChild(slot);
-    }
-
-    const pawnTrail = document.createElement("div");
-    pawnTrail.className = "shop-preview-pawn-trail";
-    const pawn = document.createElement("span");
-    pawn.className = "shop-preview-pawn";
-    definirAttributsSkin(pawn, selection);
-    const trail = document.createElement("span");
-    trail.className = "shop-preview-trail";
-    definirAttributsSkin(trail, selection);
-    pawnTrail.append(pawn, trail);
-    preview.append(base, pawnTrail);
-
-    const info = document.createElement("div");
-    info.className = "shop-skin-info";
-    const titleRow = document.createElement("div");
-    titleRow.className = "shop-skin-title-row";
-    const title = document.createElement("h3");
-    title.className = "shop-skin-name";
-    title.textContent = skin.name;
-    const rarity = document.createElement("span");
-    rarity.className = "shop-rarity-badge rarity-" + skin.rarityClass;
-    rarity.textContent = skin.rarity;
-    titleRow.append(title, rarity);
-    const description = document.createElement("p");
-    description.className = "shop-skin-description";
-    description.textContent = skin.description;
-    info.append(titleRow, description);
-    top.append(preview, info);
-    card.appendChild(top);
-
-    if (selection.skinId === "flag") {
-        const flagPicker = document.createElement("div");
-        flagPicker.className = "shop-flag-picker";
-        flagPicker.setAttribute("role", "group");
-        flagPicker.setAttribute("aria-label", "Choisir un drapeau");
-        Object.values(FLAG_CATALOG).forEach(flag => {
-            const button = document.createElement("button");
-            button.type = "button";
-            button.className = "shop-flag-chip";
-            button.dataset.flagChoice = flag.code;
-            button.setAttribute("aria-pressed", String(flag.code === shopFlagSelection));
-            button.classList.toggle("active", flag.code === shopFlagSelection);
-            button.textContent = flag.emoji + " " + flag.name;
-            button.addEventListener("click", () => {
-                shopFlagSelection = flag.code;
-                renderShop();
-                const nextButton = skinsGrid.querySelector('[data-flag-choice="' + flag.code + '"]');
-                if (nextButton) nextButton.focus();
-            });
-            flagPicker.appendChild(button);
-        });
-        card.appendChild(flagPicker);
-    }
-
-    const footer = document.createElement("div");
-    footer.className = "shop-skin-footer";
-    const includes = document.createElement("span");
-    includes.className = "shop-skin-includes";
-    includes.textContent = skin.includes;
     const isFounderExclusive = skin && skin.exclusive === "founder";
     const isLocked = Boolean(isFounderExclusive && !isCreatorVerified);
-    card.classList.toggle("is-locked", isLocked);
-
-    const equip = document.createElement("button");
-    equip.type = "button";
-    equip.className = "shop-equip-button" + (isLocked ? " is-locked" : "");
-    const isEquipped = !isLocked && equippedSkinSelection.skinId === selection.skinId
+    const isEquipped = !isLocked
+        && equippedSkinSelection.skinId === selection.skinId
         && equippedSkinSelection.skinFlag === selection.skinFlag;
-    equip.textContent = isLocked ? "Réservé Fondateur" : (isEquipped ? "Équipé ✓" : "Équiper");
-    equip.disabled = isEquipped || isLocked;
-    equip.setAttribute("aria-pressed", String(isEquipped));
-    equip.addEventListener("click", () => {
-        if (isLocked) return;
-        try {
-            localStorage.setItem(EQUIPPED_SKIN_KEY, JSON.stringify(selection));
-        } catch (error) {
-            skinStorageWarning = error;
-            console.error("LUDO — impossible d’enregistrer le skin équipé :", error);
-            if (shopStatus) shopStatus.textContent = "Le choix n’a pas pu être enregistré sur cet appareil.";
-            showToast("Skin non enregistré : vérifie les permissions de stockage du navigateur.");
-            return;
-        }
-        equippedSkinSelection = selection;
-        skinStorageWarning = null;
-        if (shopStatus) shopStatus.textContent = skin.name + " équipé pour tes parties locales.";
-        appliquerSkinsPlateau();
-        renderTokens();
+    const isSelected = shopInspectedSkinId === selection.skinId;
+
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "shop-armory-item"
+        + (isSelected ? " is-selected" : "")
+        + (isEquipped ? " is-equipped" : "")
+        + (isLocked ? " is-locked" : "");
+    card.dataset.skin = selection.skinId;
+    card.setAttribute("aria-pressed", String(isSelected));
+    card.setAttribute("aria-label", skin.name + (isEquipped ? " (équipé)" : (isLocked ? " (réservé Fondateur)" : "")));
+
+    const swatch = document.createElement("span");
+    swatch.className = "shop-armory-swatch";
+    swatch.style.background = SHOP_SKIN_SWATCHES[selection.skinId] || SHOP_SKIN_SWATCHES.classic;
+
+    const thumb = document.createElement("img");
+    thumb.className = "shop-armory-thumb";
+    thumb.alt = "";
+    thumb.draggable = false;
+    thumb.setAttribute("aria-hidden", "true");
+    const cachedThumb = shopThumbMap.get(shopThumbKey(selection.skinId, shopPreviewColor, shopFlagSelection));
+    if (cachedThumb) {
+        thumb.src = cachedThumb;
+        thumb.hidden = false;
+        card.classList.add("has-thumb");
+    } else {
+        thumb.hidden = true;
+    }
+    swatch.appendChild(thumb);
+
+    if (isEquipped) {
+        const check = document.createElement("span");
+        check.className = "shop-armory-check";
+        check.textContent = "✓";
+        check.setAttribute("aria-hidden", "true");
+        swatch.appendChild(check);
+    } else if (isLocked) {
+        const lock = document.createElement("span");
+        lock.className = "shop-armory-lock";
+        lock.textContent = "👑";
+        lock.setAttribute("aria-hidden", "true");
+        swatch.appendChild(lock);
+    }
+
+    const label = document.createElement("span");
+    label.className = "shop-armory-label";
+    label.textContent = SHOP_SHORT_LABELS[selection.skinId] || skin.name;
+
+    card.append(swatch, label);
+    card.addEventListener("click", () => {
+        shopInspectedSkinId = selection.skinId;
         renderShop();
-        if (typeof refreshProfileModal === "function") refreshProfileModal();
+        if (window.LudoShop3D) {
+            window.LudoShop3D.selectSkin(selection.skinId, {
+                color: shopPreviewColor,
+                flag: shopFlagSelection
+            });
+        }
     });
-    footer.append(includes, equip);
-    card.appendChild(footer);
     return card;
 }
 
 function renderShop() {
     if (!skinsGrid) return;
+    if (!SKIN_CATALOG[shopInspectedSkinId]) {
+        shopInspectedSkinId = equippedSkinSelection.skinId || "classic";
+    }
     skinsGrid.replaceChildren();
     Object.entries(SKIN_CATALOG).forEach(([skinId, skin]) => {
         skinsGrid.appendChild(creerCarteSkin(skinId, skin));
     });
     skinsGrid.dataset.previewColor = shopPreviewColor;
     if (shopSkinCount) shopSkinCount.textContent = Object.keys(SKIN_CATALOG).length + " skins";
-    if (shopPreviewColors) {
-        shopPreviewColors.querySelectorAll(".preview-color-btn").forEach(button => {
-            const active = button.dataset.previewColor === shopPreviewColor;
-            button.classList.toggle("active", active);
-            button.setAttribute("aria-pressed", String(active));
-        });
-    }
+    updateShopInspector();
 }
 
 function ouvrirBoutique() {
@@ -2342,6 +3075,7 @@ function ouvrirBoutique() {
     shopFlagSelection = equippedSkinSelection.skinId === "flag"
         ? equippedSkinSelection.skinFlag
         : "BF";
+    shopInspectedSkinId = equippedSkinSelection.skinId || "classic";
     renderShop();
     if (shopStatus) {
         shopStatus.textContent = skinStorageWarning
@@ -2351,11 +3085,33 @@ function ouvrirBoutique() {
     shopModal.hidden = false;
     shopModal.setAttribute("aria-hidden", "false");
     setActiveNav("navShop");
+
+    const stage = document.getElementById("shop3DStage");
+    const fallback = document.getElementById("shop3DFallback");
+    if (stage && window.LudoShop3D && typeof window.LudoShop3D.mount === "function") {
+        const mounted = window.LudoShop3D.mount(stage, {
+            skinId: shopInspectedSkinId,
+            color: shopPreviewColor,
+            flag: shopFlagSelection
+        });
+        if (fallback) fallback.hidden = Boolean(mounted);
+        if (mounted) refreshShopThumbnails();
+    } else if (fallback) {
+        fallback.hidden = false;
+    }
+
     if (closeShopBtn) closeShopBtn.focus();
 }
 
 function fermerBoutique() {
     if (!shopModal) return;
+    if (shopThumbRafId) {
+        cancelAnimationFrame(shopThumbRafId);
+        shopThumbRafId = 0;
+    }
+    if (window.LudoShop3D && typeof window.LudoShop3D.dispose === "function") {
+        window.LudoShop3D.dispose();
+    }
     shopModal.hidden = true;
     shopModal.setAttribute("aria-hidden", "true");
     setActiveNav("navHome");
@@ -2406,6 +3162,44 @@ if (shopPreviewColors) shopPreviewColors.addEventListener("click", function (eve
     if (!button) return;
     shopPreviewColor = button.dataset.previewColor;
     renderShop();
+});
+const shopColorBarEl = document.getElementById("shopColorBar");
+if (shopColorBarEl) shopColorBarEl.addEventListener("click", function (event) {
+    const button = event.target.closest("[data-preview-color]");
+    if (!button) return;
+    shopPreviewColor = button.dataset.previewColor;
+    if (window.LudoShop3D) window.LudoShop3D.setColor(shopPreviewColor);
+    updateShopInspector();
+    refreshShopThumbnails();
+});
+const shopCarouselPrevEl = document.getElementById("shopCarouselPrev");
+const shopCarouselNextEl = document.getElementById("shopCarouselNext");
+function scrollShopCarousel(dir) {
+    if (!skinsGrid) return;
+    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    skinsGrid.scrollBy({ left: dir * 240, behavior: reduced ? "auto" : "smooth" });
+}
+if (shopCarouselPrevEl) shopCarouselPrevEl.addEventListener("click", () => scrollShopCarousel(-1));
+if (shopCarouselNextEl) shopCarouselNextEl.addEventListener("click", () => scrollShopCarousel(1));
+const shopTestAnimBtnEl = document.getElementById("shopTestAnimBtn");
+if (shopTestAnimBtnEl) shopTestAnimBtnEl.addEventListener("click", function () {
+    if (window.LudoShop3D && typeof window.LudoShop3D.testAnim === "function") {
+        window.LudoShop3D.testAnim();
+    } else {
+        jouerSonAudio("playTokenStep", 0, shopInspectedSkinId);
+    }
+});
+const shopEquipBtnEl = document.getElementById("shopEquipBtn");
+if (shopEquipBtnEl) shopEquipBtnEl.addEventListener("click", function () {
+    const skin = SKIN_CATALOG[shopInspectedSkinId];
+    if (!skin) return;
+    const isLocked = Boolean(skin.exclusive === "founder" && !isCreatorVerified);
+    if (isLocked) return;
+    const selection = sanitizeSkinSelection(
+        shopInspectedSkinId,
+        shopInspectedSkinId === "flag" ? shopFlagSelection : null
+    );
+    equiperSkinSelection(selection, skin, shopStatus);
 });
 document.addEventListener("keydown", function (event) {
     if (event.key === "Escape" && shopModal && !shopModal.hidden) fermerBoutique();
@@ -2601,6 +3395,12 @@ function configurerModeAccueil() {
         button.classList.toggle("active", active);
         button.setAttribute("aria-pressed", String(active));
     });
+    const playNowLabel = playNowButton ? playNowButton.querySelector(".btn-forest-label") : null;
+    if (playNowLabel) {
+        playNowLabel.textContent = selectedModeId === "four-players"
+            ? "Jouer en local"
+            : "Jouer contre des bots";
+    }
 }
 
 function choisirCouleurJoueur(color) {
@@ -3889,8 +4689,67 @@ const onlineSession = {
     rematchTotalCount: 0,
     isRanked: false,
     rankedMatchId: null,
-    rankedResult: null
+    rankedResult: null,
+    turnDeadlineAt: null,
+    turnDurationMs: 30000
 };
+
+let onlineTurnTimerInterval = null;
+const TURN_TIMER_URGENT_MS = 8000;
+
+function clearOnlineTurnTimer() {
+    onlineSession.turnDeadlineAt = null;
+    if (onlineTurnTimerInterval) {
+        clearInterval(onlineTurnTimerInterval);
+        onlineTurnTimerInterval = null;
+    }
+    updateTurnTimerBars();
+}
+
+function updateTurnTimerBars() {
+    const activeOnline = onlineSession && onlineSession.active && !estPartieLocale()
+        && gameState && !gameState.winner && Number.isFinite(onlineSession.turnDeadlineAt);
+    const activeColor = activeOnline ? currentPlayerColor() : null;
+    const duration = Math.max(1000, Number(onlineSession && onlineSession.turnDurationMs) || 30000);
+    const remainingMs = activeOnline ? Math.max(0, onlineSession.turnDeadlineAt - Date.now()) : 0;
+    const ratio = activeOnline ? Math.max(0, Math.min(1, remainingMs / duration)) : 0;
+    const urgent = activeOnline && remainingMs <= TURN_TIMER_URGENT_MS;
+
+    playerRows.forEach(row => {
+        const isTarget = Boolean(activeOnline && row.dataset.color === activeColor);
+        row.classList.toggle("has-turn-timer", isTarget);
+        row.classList.toggle("is-timer-urgent", isTarget && urgent);
+        const fill = row.querySelector(".player-turn-timer-fill");
+        if (fill) {
+            fill.style.transform = isTarget ? ("scaleX(" + ratio.toFixed(4) + ")") : "scaleX(0)";
+        }
+    });
+}
+
+function applyOnlineTurnTimer(deadlineAt, durationMs) {
+    if (Number.isFinite(durationMs) && durationMs > 0) {
+        onlineSession.turnDurationMs = durationMs;
+    }
+    if (Number.isFinite(deadlineAt) && deadlineAt > 0) {
+        onlineSession.turnDeadlineAt = deadlineAt;
+        if (!onlineTurnTimerInterval) {
+            onlineTurnTimerInterval = setInterval(() => {
+                if (!onlineSession.active || estPartieLocale() || !gameState || gameState.winner) {
+                    clearOnlineTurnTimer();
+                    return;
+                }
+                updateTurnTimerBars();
+            }, 200);
+        }
+    } else {
+        onlineSession.turnDeadlineAt = null;
+        if (onlineTurnTimerInterval) {
+            clearInterval(onlineTurnTimerInterval);
+            onlineTurnTimerInterval = null;
+        }
+    }
+    updateTurnTimerBars();
+}
 
 function sauvegarderSessionEnLigne(playerName) {
     if (!onlineSession.roomId || !onlineSession.playerToken) return;
@@ -4251,26 +5110,76 @@ function renderOnlineLobby() {
     actualiserWaitingRoomPill();
 }
 
+const SERVER_WAKE_TIPS = [
+    "Astuce : un 6 ou une capture offre un lancer supplémentaire.",
+    "Astuce : les 8 étoiles protègent tes pions contre toute capture.",
+    "Astuce : deux pions de même couleur forment un pont bloquant !",
+    "Astuce : sur ordinateur, survole un pion jouable pour voir sa cible 3D.",
+    "Astuce : tu peux jouer à 2, 3 ou 4 sur le même téléphone en Mode Table."
+];
+let serverWakeTimer = null;
+
+function setServerWakeVisible(visible, tipText) {
+    ["serverWakeBanner", "rankedWakeBanner"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.hidden = !visible;
+    });
+    if (visible && tipText) {
+        ["serverWakeTip", "rankedWakeTip"].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.textContent = tipText;
+        });
+    }
+}
+
+function demarrerAttenteServeur() {
+    arreterAttenteServeur();
+    serverWakeTimer = setTimeout(() => {
+        serverWakeTimer = null;
+        if (onlineSession.socket && onlineSession.socket.connected) return;
+        const tip = SERVER_WAKE_TIPS[Math.floor(Math.random() * SERVER_WAKE_TIPS.length)];
+        setServerWakeVisible(true, tip);
+    }, 2000);
+}
+
+function arreterAttenteServeur() {
+    if (serverWakeTimer) {
+        clearTimeout(serverWakeTimer);
+        serverWakeTimer = null;
+    }
+    setServerWakeVisible(false);
+}
+
 function assurerSocketEnLigne() {
     if (typeof window.io !== "function") {
         setLobbyStatus("Serveur multijoueur indisponible (http://localhost:3001 requis).", true);
         return null;
     }
-    if (onlineSession.socket && onlineSession.socket.connected) return onlineSession.socket;
+    if (onlineSession.socket && onlineSession.socket.connected) {
+        arreterAttenteServeur();
+        return onlineSession.socket;
+    }
     if (onlineSession.socket) {
+        demarrerAttenteServeur();
         onlineSession.socket.connect();
         return onlineSession.socket;
     }
 
     const socket = window.io();
     onlineSession.socket = socket;
+    demarrerAttenteServeur();
 
     socket.on("connect", () => {
+        arreterAttenteServeur();
         if (playerProfile && playerProfile.creatorProof) {
             socket.emit("CREATOR_CHECK_PROOF", { creatorProof: playerProfile.creatorProof }, (res) => {
                 if (res && res.ok) applyCreatorStatus(Boolean(res.isCreator), playerProfile.creatorProof);
             });
         }
+    });
+
+    socket.on("connect_error", () => {
+        arreterAttenteServeur();
     });
 
     socket.on("CREATOR_STATUS_UPDATED", (room) => {
@@ -4375,6 +5284,10 @@ function assurerSocketEnLigne() {
         onlineSession.rematchReadyCount = 0;
         onlineSession.rematchTotalCount = 0;
         demarrerInterfaceEnLigne(payload.room, payload.state);
+        applyOnlineTurnTimer(
+            payload.turnDeadlineAt || (payload.room && payload.room.turnDeadlineAt) || null,
+            payload.turnDurationMs || (payload.room && payload.room.turnDurationMs) || 30000
+        );
     });
 
     socket.on("GAME_REMATCH_UPDATE", (payload) => {
@@ -4400,6 +5313,10 @@ function assurerSocketEnLigne() {
         }
         if (payload.status === "playing" && payload.state) {
             demarrerInterfaceEnLigne(payload.room, payload.state);
+            applyOnlineTurnTimer(
+                payload.turnDeadlineAt || (payload.room && payload.room.turnDeadlineAt) || null,
+                payload.turnDurationMs || (payload.room && payload.room.turnDurationMs) || 30000
+            );
             showToast("Partie resynchronisée.");
         } else if (payload.room) {
             onlineSession.players = payload.room.players || [];
@@ -4409,12 +5326,28 @@ function assurerSocketEnLigne() {
 
     socket.on("GAME_ROLL_RESULT", (payload) => {
         if (!payload || payload.roomId !== onlineSession.roomId || !onlineSession.active) return;
+        applyOnlineTurnTimer(payload.turnDeadlineAt || null, payload.turnDurationMs || 30000);
         appliquerResultatRollServeur(payload);
     });
 
     socket.on("GAME_MOVE_RESULT", (payload) => {
         if (!payload || payload.roomId !== onlineSession.roomId || !onlineSession.active) return;
+        applyOnlineTurnTimer(payload.turnDeadlineAt || null, payload.turnDurationMs || 30000);
         appliquerResultatMoveServeur(payload);
+    });
+
+    socket.on("TURN_TIMEOUT_ACTION", (payload) => {
+        if (!payload || payload.roomId !== onlineSession.roomId || !onlineSession.active) return;
+        const playerLabel = payload.color === onlineSession.myColor
+            ? "Temps écoulé : "
+            : (nomComplet(payload.color) + " (temps écoulé) : ");
+        if (payload.action === "auto_roll") {
+            showToast(playerLabel + "lancer automatique.");
+        } else if (payload.action === "auto_move") {
+            showToast(playerLabel + "coup joué automatiquement.");
+        } else if (payload.action === "forfeit") {
+            showToast(playerLabel + "défaite par inactivité.");
+        }
     });
 
     socket.on("GAME_CHAT_MESSAGE", (payload) => {
@@ -4436,11 +5369,18 @@ function assurerSocketEnLigne() {
 
     socket.on("GAME_FINISHED_FORFEIT", (payload) => {
         if (!payload || payload.roomId !== onlineSession.roomId || !onlineSession.active) return;
+        clearOnlineTurnTimer();
         if (gameState) gameState.winner = payload.winnerColor;
         terminerPartie(payload.winnerColor);
-        showToast(payload.reason === "forfeit_leave"
-            ? "Ton adversaire a abandonné la partie."
-            : "Victoire par forfait (déconnexion adverse).");
+        if (payload.reason === "forfeit_leave") {
+            showToast("Ton adversaire a abandonné la partie.");
+        } else if (payload.reason === "forfeit_timeout") {
+            showToast(payload.winnerColor === onlineSession.myColor
+                ? "Victoire par forfait (inactivité adverse)."
+                : "Défaite par forfait (3 tours expirés).");
+        } else {
+            showToast("Victoire par forfait (déconnexion adverse).");
+        }
     });
 
     return socket;
@@ -4478,6 +5418,7 @@ function demarrerInterfaceEnLigne(room, serverState) {
     gameState.isBotThinking = false;
 
     fermerLobbyEnLigne();
+    resetMatchStats();
     showGameScreen("online");
 
     onlineSession.isRanked = Boolean(room && room.isRanked);
@@ -4486,20 +5427,29 @@ function demarrerInterfaceEnLigne(room, serverState) {
     if (gameModeLabel) {
         gameModeLabel.textContent = (onlineSession.isRanked ? "1v1 Classé · " : "Multijoueur · Salle ") + onlineSession.roomId;
     }
-    if (diceCube) {
-        diceCube.classList.remove("rolling", "settled");
-    }
-    setDiceFace(gameState.diceValue || 1);
-    if (lastResultValue) lastResultValue.textContent = gameState.diceValue ? String(gameState.diceValue) : "—";
+    syncDisplayedDie(gameState.diceValue || 1, {
+        isReset: !gameState.diceValue,
+        updateLastBadge: true,
+        ownerColor: currentPlayerColor()
+    });
 
     createBoard();
     renderTokens();
+    if (window.LudoBoard3D && window.LudoBoard3D.isReady()) {
+        window.LudoBoard3D.reset(gameState);
+    }
     renderHistory();
     updatePlayerPanel();
     updateActionPanel();
     updateLegalMoveHighlights();
 
     if (gameState.winner) terminerPartie(gameState.winner);
+    else {
+        applyOnlineTurnTimer(
+            (room && room.turnDeadlineAt) || null,
+            (room && room.turnDurationMs) || 30000
+        );
+    }
 }
 
 function envoyerRollEnLigne() {
@@ -4533,28 +5483,33 @@ async function appliquerResultatRollServeur(payload) {
     gameState.isRolling = true;
     jouerSonAudio("playDiceRoll");
     if (diceCube && !prefersReducedMotion()) {
-        diceCube.classList.remove("rolling");
+        diceCube.classList.remove("rolling", "settled");
         void diceCube.offsetWidth;
         diceCube.classList.add("rolling");
-        const timeline = buildDiceTimeline(360);
-        for (const interval of timeline) {
-            if (!partieActive(idPartie)) return;
-            setDiceFace(Math.floor(Math.random() * 6) + 1);
-            await sleep(interval);
+        if (diceCube.querySelector(".dice-cube-3d")) {
+            await sleep(DICE_ANIMATION_MS);
+        } else {
+            const timeline = buildDiceTimeline(DICE_ANIMATION_MS);
+            for (const interval of timeline) {
+                if (!partieActive(idPartie)) return;
+                setDiceFace(Math.floor(Math.random() * 6) + 1);
+                await sleep(interval);
+            }
         }
     }
     if (!partieActive(idPartie)) return;
 
-    setDiceFace(value);
-    if (diceCube) {
-        diceCube.classList.remove("rolling", "settled");
-        void diceCube.offsetWidth;
-        diceCube.classList.add("settled");
-    }
+    syncDisplayedDie(value, {
+        rollBoard3D: true,
+        animateSettle: true,
+        ownerColor: color,
+        updateLastBadge: true
+    });
+    if (value === 6) declencherFlashSix();
 
     synchroniserEtatDepuisMoteur(payload.state);
     gameState.isRolling = false;
-    if (lastResultValue) lastResultValue.textContent = value;
+    recordMatchRoll(color, value);
     if (diceButton) diceButton.removeAttribute("aria-busy");
 
     addHistoryEntry(color, "<strong>" + nomCourt(color) + "</strong> obtient un " + value);
@@ -4574,6 +5529,9 @@ async function appliquerResultatRollServeur(payload) {
 
 function envoyerMoveEnLigne(tokenIndex, targetPosition) {
     if (!onlineSession.socket || !onlineSession.roomId) return;
+    if (window.LudoBoard3D && typeof window.LudoBoard3D.clearGhostTarget === "function") {
+        window.LudoBoard3D.clearGhostTarget();
+    }
     gameState.isAnimatingMove = true;
     updateActionPanel();
 
@@ -4678,17 +5636,34 @@ async function appliquerResultatMoveServeur(payload) {
         if (!partieActive(idPartie)) return;
     }
 
+    const preOnlinePositions = new Map();
+    if (gameState && Array.isArray(gameState.tokens)) {
+        gameState.tokens.forEach(t => { if (t && t.id) preOnlinePositions.set(t.id, t.position); });
+    }
+
+    const events = Array.isArray(payload.events) ? payload.events : [];
+    const captureEvent = events.find(e => e.type === "CAPTURE");
+    if (captureEvent && Array.isArray(captureEvent.tokens) && window.LudoBoard3D && window.LudoBoard3D.isReady()) {
+        captureEvent.tokens.forEach(victim => {
+            const vId = victim.color + "-" + victim.tokenIndex;
+            const vFrom = preOnlinePositions.has(vId) ? preOnlinePositions.get(vId) : 0;
+            window.LudoBoard3D.animateCapture(victim.color, victim.tokenIndex, vFrom, CAPTURE_RETURN_MS, color);
+        });
+    }
+
     synchroniserEtatDepuisMoteur(payload.state);
     gameState.isAnimatingMove = false;
     renderTokens();
 
-    const events = Array.isArray(payload.events) ? payload.events : [];
-    const captureEvent = events.find(e => e.type === "CAPTURE");
     const victoryEvent = events.find(e => e.type === "VICTORY");
     const bonusEvent   = events.find(e => e.type === "EXTRA_TURN");
 
     addHistoryEntry(color, "<strong>" + nomCourt(color) + "</strong> déplace un pion");
     if (captureEvent && Array.isArray(captureEvent.tokens)) {
+        recordMatchCapture(color, captureEvent.tokens.length);
+        declencherHaptique(40);
+        jouerSonAudio("playCapture", (skinPourJoueur(color) || {}).skinId || "classic");
+        if (token) emettreOndeCapture(token);
         showToast(nomComplet(color) + " capture " + captureEvent.tokens.length + " pion(s) !");
     }
 
@@ -4730,6 +5705,7 @@ function quitterPartieEnLigne() {
     onlineSession.isRanked = false;
     onlineSession.rankedMatchId = null;
     onlineSession.rankedResult = null;
+    clearOnlineTurnTimer();
     actualiserUiRevanche();
     skinOnlineGame = false;
     actualiserRosterSkins([]);
@@ -5084,9 +6060,40 @@ function refreshProfileModal() {
     if (recordEl) recordEl.textContent = stats.wins + " victoire(s) · " + stats.losses + " défaite(s)";
 
     const skinNameEl = document.getElementById("profileSkinName");
+    const skinThumbEl = document.getElementById("profileSkinThumb");
+    const activeSkinDef = SKIN_CATALOG[equippedSkinSelection.skinId];
     if (skinNameEl) {
-        const def = SKIN_CATALOG[equippedSkinSelection.skinId];
-        skinNameEl.textContent = (def && def.name) || "Classique Émail";
+        skinNameEl.textContent = (activeSkinDef && activeSkinDef.name) || "Classique Émail V2";
+    }
+    if (skinThumbEl) {
+        skinThumbEl.dataset.skin = equippedSkinSelection.skinId;
+        if (equippedSkinSelection.skinFlag) skinThumbEl.dataset.flag = equippedSkinSelection.skinFlag;
+        else delete skinThumbEl.dataset.flag;
+        if (activeSkinDef && activeSkinDef.baseTexture) {
+            skinThumbEl.classList.add("has-texture");
+            skinThumbEl.style.backgroundImage = 'url("' + activeSkinDef.baseTexture + '")';
+        } else {
+            skinThumbEl.classList.remove("has-texture");
+            skinThumbEl.style.backgroundImage = "";
+        }
+        let thumbSprite = skinThumbEl.querySelector(".profile-skin-sprite");
+        if (activeSkinDef && activeSkinDef.pawnSprite) {
+            if (!thumbSprite) {
+                thumbSprite = document.createElement("img");
+                thumbSprite.className = "profile-skin-sprite";
+                thumbSprite.alt = "";
+                thumbSprite.loading = "eager";
+                thumbSprite.decoding = "async";
+                thumbSprite.draggable = false;
+                thumbSprite.setAttribute("aria-hidden", "true");
+                skinThumbEl.appendChild(thumbSprite);
+            }
+            if (thumbSprite.getAttribute("src") !== activeSkinDef.pawnSprite) {
+                thumbSprite.src = activeSkinDef.pawnSprite;
+            }
+        } else if (thumbSprite) {
+            thumbSprite.remove();
+        }
     }
     const countrySummary = document.getElementById("profileCountrySummary");
     if (countrySummary) countrySummary.textContent = country.emoji + " " + country.name;
@@ -5099,6 +6106,10 @@ function refreshProfileModal() {
         } else {
             flagRow.hidden = true;
         }
+    }
+
+    if (typeof renderProfileRetentionSections === "function") {
+        renderProfileRetentionSections();
     }
 
     if (viewPanel) viewPanel.hidden = profileModalMode !== "view";
@@ -5703,6 +6714,9 @@ function setProfileModalMode(mode) {
             } else if (result.reason === "forfeit_disconnect") {
                 reasonEl.textContent = "Fin par déconnexion prolongée";
                 reasonEl.hidden = false;
+            } else if (result.reason === "forfeit_timeout") {
+                reasonEl.textContent = "Fin par inactivité (3 tours expirés)";
+                reasonEl.hidden = false;
             } else {
                 reasonEl.hidden = true;
             }
@@ -5957,7 +6971,525 @@ function setProfileModalMode(mode) {
         renderMyRankedSummary();
         renderRankedWinnerResult(payload);
         actualiserUiRevanche();
+        if (typeof enregistrerResultatClasseRetention === "function") {
+            enregistrerResultatClasseRetention(payload);
+        }
     };
 })();
+
+/* ============================================================
+   ÉTAPE 4 — RÉTENTION (BADGES, SÉRIE QUOTIDIENNE, HISTORIQUE)
+   & RACCOURCIS CLAVIER BUREAU (Espace, 1–4, Échap)
+   ============================================================ */
+
+const RETENTION_STORAGE_KEY = "monludo_retention_v1";
+const MATCH_HISTORY_MAX = 10;
+const BADGE_DEFINITIONS = Object.freeze([
+    { id: "first_win",      icon: "🏆", title: "Première Victoire", desc: "Gagner 1 partie" },
+    { id: "hunter",         icon: "🎯", title: "Chasseur",          desc: "5 captures au total" },
+    { id: "lucky_hand",     icon: "🎲", title: "Main Chanceuse",    desc: "3× six en une partie" },
+    { id: "streak_3",       icon: "🔥", title: "Série ×3",          desc: "3 victoires d'affilée" },
+    { id: "ranked_active",  icon: "⚔️", title: "Classé Actif",      desc: "1 match 1v1 classé" },
+    { id: "champion_gold",  icon: "🥇", title: "Champion Or",       desc: "Palier Or ou +" },
+    { id: "traveler",       icon: "🌍", title: "Voyageur",          desc: "Jouer avec Drapeau" },
+    { id: "collector",      icon: "🎨", title: "Collectionneur",    desc: "3 skins essayés" },
+    { id: "founder",        icon: "👑", title: "Fondateur",         desc: "Créateur vérifié", founderOnly: true }
+]);
+
+const GOLD_OR_HIGHER_TIERS = new Set(["Or", "Platine", "Diamant", "Maître", "Grand Maître", "Légende"]);
+let lastRecordedRetentionPartieKey = null;
+
+function getLocalDateKey(ts = Date.now()) {
+    const d = new Date(ts);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return y + "-" + m + "-" + day;
+}
+
+function getPreviousDateKey(dateKey) {
+    const parts = String(dateKey || "").split("-").map(Number);
+    if (parts.length !== 3 || parts.some(n => !Number.isFinite(n))) return "";
+    const d = new Date(parts[0], parts[1] - 1, parts[2]);
+    d.setDate(d.getDate() - 1);
+    return getLocalDateKey(d.getTime());
+}
+
+function createDefaultRetentionState() {
+    return {
+        testedSkins: [],
+        lifetimeCaptures: 0,
+        bestSixesInMatch: 0,
+        rankedMatchesCompleted: 0,
+        playedWithFlag: false,
+        unlockedBadges: [],
+        dailyStreak: { count: 0, lastDate: "" },
+        history: []
+    };
+}
+
+function readRetentionState() {
+    const fallback = createDefaultRetentionState();
+    try {
+        const raw = localStorage.getItem(RETENTION_STORAGE_KEY);
+        if (!raw) return fallback;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object") return fallback;
+        return {
+            testedSkins: Array.isArray(parsed.testedSkins) ? parsed.testedSkins.filter(s => typeof s === "string").slice(0, 24) : [],
+            lifetimeCaptures: Math.max(0, Number(parsed.lifetimeCaptures) || 0),
+            bestSixesInMatch: Math.max(0, Number(parsed.bestSixesInMatch) || 0),
+            rankedMatchesCompleted: Math.max(0, Number(parsed.rankedMatchesCompleted) || 0),
+            playedWithFlag: Boolean(parsed.playedWithFlag),
+            unlockedBadges: Array.isArray(parsed.unlockedBadges) ? parsed.unlockedBadges.filter(b => typeof b === "string" && b !== "founder").slice(0, 20) : [],
+            dailyStreak: {
+                count: Math.max(0, Number(parsed.dailyStreak && parsed.dailyStreak.count) || 0),
+                lastDate: typeof (parsed.dailyStreak && parsed.dailyStreak.lastDate) === "string" ? parsed.dailyStreak.lastDate : ""
+            },
+            history: Array.isArray(parsed.history) ? parsed.history.slice(0, MATCH_HISTORY_MAX) : []
+        };
+    } catch (_) {
+        return fallback;
+    }
+}
+
+function writeRetentionState(state) {
+    try {
+        localStorage.setItem(RETENTION_STORAGE_KEY, JSON.stringify(state));
+        return true;
+    } catch (_) {
+        return false;
+    }
+}
+
+function computeUnlockedBadges(ctx) {
+    const c = ctx || {};
+    const unlocked = [];
+    if ((Number(c.wins) || 0) >= 1) unlocked.push("first_win");
+    if ((Number(c.lifetimeCaptures) || 0) >= 5) unlocked.push("hunter");
+    if ((Number(c.bestSixesInMatch) || 0) >= 3) unlocked.push("lucky_hand");
+    if ((Number(c.bestStreak) || 0) >= 3) unlocked.push("streak_3");
+    if ((Number(c.rankedMatchesCompleted) || 0) >= 1) unlocked.push("ranked_active");
+    const tier = typeof c.tier === "string" ? c.tier : "";
+    if (GOLD_OR_HIGHER_TIERS.has(tier) || (Number(c.elo) || 0) >= 1050) {
+        unlocked.push("champion_gold");
+    }
+    if (Boolean(c.playedWithFlag)) unlocked.push("traveler");
+    const skinsCount = Array.isArray(c.testedSkins) ? new Set(c.testedSkins).size : (Number(c.testedSkinsCount) || 0);
+    if (skinsCount >= 3) unlocked.push("collector");
+    if (Boolean(c.isCreator)) unlocked.push("founder");
+    return unlocked;
+}
+window.computeUnlockedBadges = computeUnlockedBadges;
+
+function buildBadgeContext(retState) {
+    const localStats = lireClassementLocal();
+    const rankedProfileEl = document.getElementById("rankedMyElo");
+    const rankedTierEl = document.getElementById("rankedMyTier");
+    const parsedElo = rankedProfileEl ? parseInt(rankedProfileEl.textContent, 10) : NaN;
+    const onlineResult = onlineSession && onlineSession.rankedResult ? onlineSession.rankedResult : null;
+    const elo = onlineResult && Number.isFinite(onlineResult.newElo)
+        ? onlineResult.newElo
+        : (Number.isFinite(parsedElo) ? parsedElo : 1000);
+    const tier = onlineResult && onlineResult.tier
+        ? onlineResult.tier
+        : (rankedTierEl && rankedTierEl.textContent ? rankedTierEl.textContent.trim() : "");
+    return {
+        wins: localStats.wins || 0,
+        bestStreak: localStats.bestStreak || 0,
+        lifetimeCaptures: retState.lifetimeCaptures || 0,
+        bestSixesInMatch: retState.bestSixesInMatch || 0,
+        rankedMatchesCompleted: retState.rankedMatchesCompleted || 0,
+        elo,
+        tier,
+        playedWithFlag: Boolean(retState.playedWithFlag),
+        testedSkins: retState.testedSkins || [],
+        isCreator: Boolean(isCreatorVerified)
+    };
+}
+
+function showBadgeUnlockToast(badgeDef) {
+    if (!badgeDef) return;
+    const container = document.getElementById("badgeToastContainer");
+    if (!container) {
+        showToast("Badge débloqué : " + badgeDef.icon + " " + badgeDef.title);
+        return;
+    }
+    const toast = document.createElement("div");
+    toast.className = "badge-toast";
+    const icon = document.createElement("span");
+    icon.className = "badge-toast-icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.textContent = badgeDef.icon;
+    const copy = document.createElement("div");
+    copy.className = "badge-toast-copy";
+    const kicker = document.createElement("span");
+    kicker.className = "badge-toast-kicker";
+    kicker.textContent = "Badge débloqué";
+    const title = document.createElement("span");
+    title.className = "badge-toast-title";
+    title.textContent = badgeDef.title;
+    copy.appendChild(kicker);
+    copy.appendChild(title);
+    toast.appendChild(icon);
+    toast.appendChild(copy);
+    container.appendChild(toast);
+
+    setTimeout(() => {
+        toast.classList.add("is-leaving");
+        setTimeout(() => {
+            if (toast.parentNode) toast.parentNode.removeChild(toast);
+        }, 250);
+    }, 3000);
+}
+
+function evaluateAndNotifyBadges(retState, { silent = false } = {}) {
+    const previouslyUnlocked = new Set(retState.unlockedBadges || []);
+    const computed = computeUnlockedBadges(buildBadgeContext(retState));
+    const newlyUnlocked = [];
+    computed.forEach(id => {
+        if (id === "founder") return;
+        if (!previouslyUnlocked.has(id)) {
+            previouslyUnlocked.add(id);
+            newlyUnlocked.push(id);
+        }
+    });
+    retState.unlockedBadges = Array.from(previouslyUnlocked);
+    writeRetentionState(retState);
+    if (!silent && newlyUnlocked.length > 0) {
+        newlyUnlocked.forEach(id => {
+            const def = BADGE_DEFINITIONS.find(b => b.id === id);
+            if (def) showBadgeUnlockToast(def);
+        });
+    }
+}
+
+function markSkinTested(skinId) {
+    if (typeof skinId !== "string" || !skinId) return;
+    const state = readRetentionState();
+    if (!state.testedSkins.includes(skinId)) {
+        state.testedSkins.push(skinId);
+        evaluateAndNotifyBadges(state);
+    }
+}
+
+function getCurrentDailyStreakDisplay(retState) {
+    const streak = retState && retState.dailyStreak ? retState.dailyStreak : { count: 0, lastDate: "" };
+    if (!streak.count || !streak.lastDate) return 0;
+    const today = getLocalDateKey();
+    const yesterday = getPreviousDateKey(today);
+    if (streak.lastDate === today || streak.lastDate === yesterday) {
+        return streak.count;
+    }
+    return 0;
+}
+
+function formatRelativeDate(ts) {
+    const diffSec = Math.max(0, Math.floor((Date.now() - Number(ts || 0)) / 1000));
+    if (diffSec < 60) return "À l'instant";
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return "Il y a " + diffMin + " min";
+    const diffH = Math.floor(diffMin / 60);
+    if (diffH < 24) return "Il y a " + diffH + " h";
+    const diffD = Math.floor(diffH / 24);
+    if (diffD === 1) return "Hier";
+    return "Il y a " + diffD + " j";
+}
+
+function getCurrentMatchModeLabel() {
+    if (!estPartieLocale()) {
+        return onlineSession.isRanked ? "Classé" : "Amis";
+    }
+    if (gameScreen && gameScreen.dataset.tableMode === "true") {
+        return "Mode Table";
+    }
+    if (typeof MATCH_CONFIG !== "undefined" && MATCH_CONFIG.modeId === "four-players") {
+        return "Local";
+    }
+    return "vs Bots";
+}
+
+function enregistrerStatsRetentionFinPartie(winnerColor) {
+    const key = (onlineSession && onlineSession.active && onlineSession.rankedMatchId)
+        ? ("rk:" + onlineSession.rankedMatchId)
+        : ("p:" + partieId + ":" + winnerColor);
+    if (lastRecordedRetentionPartieKey === key) return;
+    lastRecordedRetentionPartieKey = key;
+
+    const enLigne = !estPartieLocale();
+    const myColor = enLigne ? onlineSession.myColor : selectedPlayerColor;
+    const isWin = myColor ? (winnerColor === myColor) : true;
+    const myStats = (myColor && matchStats && matchStats.byColor && matchStats.byColor[myColor])
+        ? matchStats.byColor[myColor]
+        : { captures: matchStats.captures || 0, sixes: matchStats.sixes || 0 };
+
+    const state = readRetentionState();
+    state.lifetimeCaptures = (state.lifetimeCaptures || 0) + (Number(myStats.captures) || 0);
+    state.bestSixesInMatch = Math.max(state.bestSixesInMatch || 0, Number(myStats.sixes) || 0);
+    if (equippedSkinSelection && equippedSkinSelection.skinId) {
+        if (!state.testedSkins.includes(equippedSkinSelection.skinId)) {
+            state.testedSkins.push(equippedSkinSelection.skinId);
+        }
+        if (equippedSkinSelection.skinId === "flag") {
+            state.playedWithFlag = true;
+        }
+    }
+    if (enLigne && onlineSession.isRanked) {
+        state.rankedMatchesCompleted = (state.rankedMatchesCompleted || 0) + 1;
+    }
+
+    const today = getLocalDateKey();
+    const yesterday = getPreviousDateKey(today);
+    if (state.dailyStreak.lastDate !== today) {
+        if (state.dailyStreak.lastDate === yesterday) {
+            state.dailyStreak.count = Math.max(1, (state.dailyStreak.count || 0) + 1);
+        } else {
+            state.dailyStreak.count = 1;
+        }
+        state.dailyStreak.lastDate = today;
+    }
+
+    const rankedDelta = (enLigne && onlineSession.isRanked && onlineSession.rankedResult && Number.isFinite(onlineSession.rankedResult.delta))
+        ? Number(onlineSession.rankedResult.delta)
+        : null;
+    state.history.unshift({
+        matchKey: key,
+        mode: getCurrentMatchModeLabel(),
+        result: isWin ? "win" : "loss",
+        eloDelta: rankedDelta,
+        captures: Number(myStats.captures) || 0,
+        ts: Date.now()
+    });
+    if (state.history.length > MATCH_HISTORY_MAX) {
+        state.history = state.history.slice(0, MATCH_HISTORY_MAX);
+    }
+
+    evaluateAndNotifyBadges(state);
+    if (typeof refreshProfileModal === "function") refreshProfileModal();
+}
+
+function enregistrerResultatClasseRetention(payload) {
+    if (!payload) return;
+    const state = readRetentionState();
+    const matchKey = payload.rankedMatchId ? ("rk:" + payload.rankedMatchId) : null;
+    if (matchKey) {
+        const entry = state.history.find(h => h && h.matchKey === matchKey);
+        if (entry && Number.isFinite(payload.delta)) {
+            entry.eloDelta = Number(payload.delta);
+        }
+    }
+    evaluateAndNotifyBadges(state);
+    if (typeof refreshProfileModal === "function") refreshProfileModal();
+}
+
+function renderProfileRetentionSections() {
+    const state = readRetentionState();
+    if (equippedSkinSelection && equippedSkinSelection.skinId && !state.testedSkins.includes(equippedSkinSelection.skinId)) {
+        state.testedSkins.push(equippedSkinSelection.skinId);
+        writeRetentionState(state);
+    }
+    const unlockedSet = new Set(computeUnlockedBadges(buildBadgeContext(state)));
+    (state.unlockedBadges || []).forEach(id => {
+        if (id !== "founder") unlockedSet.add(id);
+    });
+
+    const streakCount = getCurrentDailyStreakDisplay(state);
+    const streakBadge = document.getElementById("profileDailyStreakBadge");
+    if (streakBadge) {
+        if (streakCount > 0) {
+            streakBadge.textContent = "🔥 " + streakCount + " jour" + (streakCount > 1 ? "s" : "");
+            streakBadge.hidden = false;
+        } else {
+            streakBadge.hidden = true;
+        }
+    }
+
+    const badgesGrid = document.getElementById("profileBadgesGrid");
+    const badgesCount = document.getElementById("profileBadgesCount");
+    const visibleBadges = BADGE_DEFINITIONS.filter(b => !b.founderOnly || isCreatorVerified);
+    const unlockedVisibleCount = visibleBadges.filter(b => unlockedSet.has(b.id)).length;
+    if (badgesCount) badgesCount.textContent = unlockedVisibleCount + "/" + visibleBadges.length;
+    if (badgesGrid) {
+        badgesGrid.replaceChildren();
+        visibleBadges.forEach(def => {
+            const isUnlocked = unlockedSet.has(def.id);
+            const card = document.createElement("div");
+            card.className = "profile-badge-card " + (isUnlocked ? "is-unlocked" : "is-locked") + (def.founderOnly ? " is-founder" : "");
+            const icon = document.createElement("span");
+            icon.className = "profile-badge-icon";
+            icon.setAttribute("aria-hidden", "true");
+            icon.textContent = def.icon;
+            const copy = document.createElement("div");
+            copy.className = "profile-badge-copy";
+            const title = document.createElement("span");
+            title.className = "profile-badge-title";
+            title.textContent = def.title;
+            const desc = document.createElement("span");
+            desc.className = "profile-badge-desc";
+            desc.textContent = def.desc;
+            copy.appendChild(title);
+            copy.appendChild(desc);
+            card.appendChild(icon);
+            card.appendChild(copy);
+            badgesGrid.appendChild(card);
+        });
+    }
+
+    const historyEl = document.getElementById("profileMatchHistory");
+    const historyCount = document.getElementById("profileHistoryCount");
+    const items = Array.isArray(state.history) ? state.history.slice(0, MATCH_HISTORY_MAX) : [];
+    if (historyCount) historyCount.textContent = String(items.length);
+    if (historyEl) {
+        historyEl.replaceChildren();
+        if (items.length === 0) {
+            const empty = document.createElement("div");
+            empty.className = "profile-history-empty";
+            empty.textContent = "Aucune partie terminée pour le moment.";
+            historyEl.appendChild(empty);
+        } else {
+            items.forEach(item => {
+                const row = document.createElement("div");
+                row.className = "profile-history-row";
+                const main = document.createElement("div");
+                main.className = "profile-history-main";
+                const resBadge = document.createElement("span");
+                resBadge.className = "profile-history-result " + (item.result === "win" ? "is-win" : "is-loss");
+                resBadge.textContent = item.result === "win" ? "Victoire" : "Défaite";
+                const mode = document.createElement("span");
+                mode.className = "profile-history-mode";
+                mode.textContent = item.mode || "Partie";
+                main.appendChild(resBadge);
+                main.appendChild(mode);
+
+                const meta = document.createElement("div");
+                meta.className = "profile-history-meta";
+                if (item.eloDelta !== null && item.eloDelta !== undefined && Number.isFinite(Number(item.eloDelta))) {
+                    const delta = Number(item.eloDelta);
+                    const eloEl = document.createElement("span");
+                    eloEl.className = "profile-history-elo " + (delta >= 0 ? "is-pos" : "is-neg");
+                    eloEl.textContent = (delta >= 0 ? "+" : "") + delta + " Elo";
+                    meta.appendChild(eloEl);
+                }
+                const capEl = document.createElement("span");
+                capEl.textContent = (Number(item.captures) || 0) + " cap.";
+                const dateEl = document.createElement("span");
+                dateEl.textContent = formatRelativeDate(item.ts);
+                meta.appendChild(capEl);
+                meta.appendChild(dateEl);
+
+                row.appendChild(main);
+                row.appendChild(meta);
+                historyEl.appendChild(row);
+            });
+        }
+    }
+}
+
+/* Raccourcis clavier bureau : Espace (lancer dé), 1–4 (choisir pion), Échap (fermer modales) */
+function isEditableFocus(target) {
+    if (!target) return false;
+    const tag = (target.tagName || "").toUpperCase();
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+    if (target.isContentEditable) return true;
+    if (target.closest && target.closest("#onlineChatForm")) return true;
+    return false;
+}
+
+function hasBlockingModalOpen() {
+    const ids = [
+        "configModal",
+        "settingsModal",
+        "rulesModal",
+        "shopModal",
+        "profileModal",
+        "onlineLobbyModal",
+        "rankingModal",
+        "rankedModal",
+        "iosInstallModal",
+        "winnerOverlay"
+    ];
+    return ids.some(id => {
+        const el = document.getElementById(id);
+        return Boolean(el && !el.hidden);
+    });
+}
+
+function closeAnyOpenModal() {
+    const closePairs = [
+        ["onlineChatPanel", () => fermerChatEnLigne()],
+        ["configModal", () => { const b = document.getElementById("closeConfigBtn"); if (b) b.click(); }],
+        ["settingsModal", () => fermerParametresAudio()],
+        ["rulesModal", () => { const b = document.getElementById("closeRulesBtn"); if (b) b.click(); }],
+        ["shopModal", () => fermerBoutique()],
+        ["profileModal", () => { const b = document.getElementById("closeProfileBtn"); if (b) b.click(); }],
+        ["onlineLobbyModal", () => fermerLobbyEnLigne()],
+        ["rankingModal", () => fermerClassement()],
+        ["rankedModal", () => {
+            const b = document.getElementById("closeRankedBtn");
+            if (b) b.click();
+            else {
+                const m = document.getElementById("rankedModal");
+                if (m) { m.hidden = true; m.setAttribute("aria-hidden", "true"); }
+            }
+        }],
+        ["iosInstallModal", () => { const b = document.getElementById("closeIosInstallBtn"); if (b) b.click(); }],
+        ["winnerOverlay", () => hideWinnerOverlay()]
+    ];
+    for (let i = 0; i < closePairs.length; i++) {
+        const [id, closeFn] = closePairs[i];
+        const el = document.getElementById(id);
+        if (el && !el.hidden) {
+            closeFn();
+            return true;
+        }
+    }
+    return false;
+}
+
+document.addEventListener("keydown", function (event) {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+
+    if (event.key === "Escape") {
+        if (closeAnyOpenModal()) {
+            event.preventDefault();
+        }
+        return;
+    }
+
+    if (isEditableFocus(event.target)) return;
+    if (!gameScreen || gameScreen.hidden) return;
+    if (hasBlockingModalOpen()) return;
+    if (!gameState || gameState.winner) return;
+
+    if (event.code === "Space" || event.key === " ") {
+        const color = currentPlayerColor();
+        const isMyTurn = estPartieLocale() ? !estBot(color) : (color === onlineSession.myColor);
+        if (isMyTurn && !gameState.diceRolled && !gameState.isRolling && !gameState.isAnimatingMove && !gameState.isBotThinking) {
+            if (diceButton && !diceButton.disabled) {
+                event.preventDefault();
+                lancerDe();
+            }
+        }
+        return;
+    }
+
+    if (event.key >= "1" && event.key <= "4") {
+        const color = currentPlayerColor();
+        const isMyTurn = estPartieLocale() ? !estBot(color) : (color === onlineSession.myColor);
+        if (!isMyTurn || !gameState.diceRolled || gameState.isRolling || gameState.isAnimatingMove || gameState.isBotThinking) {
+            return;
+        }
+        const slot = Number(event.key) - 1;
+        const legal = Array.isArray(gameState.legalMoves) ? gameState.legalMoves : [];
+        if (legal.length === 0) return;
+        const byTokenIndex = legal.find(m => m && m.tokenIndex === slot);
+        const chosen = byTokenIndex || legal[slot] || null;
+        if (chosen && Number.isInteger(chosen.tokenIndex)) {
+            event.preventDefault();
+            handleTokenSelection(color, chosen.tokenIndex);
+        }
+    }
+});
+
 
 
