@@ -34,7 +34,20 @@ const {
     handlePlayerDisconnect,
     handleRoomReconnect,
     settleRankedRoom,
-    findBestRankedMatch
+    findBestRankedMatch,
+    nettoyerTexteChat,
+    TURN_DURATION_MS,
+    MAX_RANKED_TIMEOUTS,
+    CHAT_MAX_LENGTH,
+    CHAT_COOLDOWN_MS,
+    clearTurnTimer,
+    handleTurnTimeout,
+    createRateLimiter,
+    checkChatRateLimit,
+    isValidRoomCode,
+    isValidColor,
+    isValidPawnIndex,
+    isValidCountry
 } = require("./server.js");
 
 const pendingAsyncTests = [];
@@ -1768,6 +1781,246 @@ testCase("leaderboardStore (adaptateur Postgres simulé) utilise des requêtes p
     assert.strictEqual(mockPlayers.get("p_w1").elo, 1016);
 });
 
+/* ============================================================
+   ÉTAPE 4 — RATE LIMIT CHAT, VALIDATION, TIMER SERVEUR & BADGES
+   ============================================================ */
+
+testCase("nettoyerTexteChat limite à 180 caractères et retire HTML/caractères de contrôle", () => {
+    assert.strictEqual(CHAT_MAX_LENGTH, 180);
+    const xss = "<script>alert(1)</script> Salut <b>toi</b>!\u0007\n" + "a".repeat(250);
+    const cleaned = nettoyerTexteChat(xss);
+    assert.strictEqual(cleaned.includes("<"), false);
+    assert.strictEqual(cleaned.includes(">"), false);
+    assert.ok(cleaned.length <= 180);
+    assert.ok(cleaned.startsWith("alert(1) Salut toi!"));
+    assert.strictEqual(nettoyerTexteChat(123), "");
+    assert.strictEqual(nettoyerTexteChat("   "), "");
+});
+
+testCase("createRateLimiter et checkChatRateLimit bloquent le spam dans la fenêtre", () => {
+    assert.strictEqual(CHAT_COOLDOWN_MS, 800);
+    const limiter = createRateLimiter({ windowMs: 60000, max: 3 });
+    assert.strictEqual(limiter.check("u1", 1000).ok, true);
+    assert.strictEqual(limiter.check("u1", 2000).ok, true);
+    assert.strictEqual(limiter.check("u1", 3000).ok, true);
+    const blocked = limiter.check("u1", 4000);
+    assert.strictEqual(blocked.ok, false);
+    assert.ok(blocked.retryAfterMs > 0);
+    // Un autre utilisateur n'est pas affecté
+    assert.strictEqual(limiter.check("u2", 4000).ok, true);
+    // Une fois la fenêtre expirée, l'utilisateur peut renvoyer
+    assert.strictEqual(limiter.check("u1", 62000).ok, true);
+
+    assert.strictEqual(checkChatRateLimit("sock-test-1", 10000).ok, true);
+    assert.strictEqual(checkChatRateLimit("sock-test-1", 10400).ok, false);
+    assert.strictEqual(checkChatRateLimit("sock-test-1", 10850).ok, true);
+});
+
+testCase("Validateurs d'entrée serveur (roomCode, color, pawnIndex, country)", () => {
+    assert.strictEqual(isValidRoomCode("LUDO-A7K29"), true);
+    assert.strictEqual(isValidRoomCode("bad room!"), false);
+    assert.strictEqual(isValidRoomCode("<script>"), false);
+    assert.strictEqual(isValidRoomCode(""), false);
+
+    assert.strictEqual(isValidColor("red"), true);
+    assert.strictEqual(isValidColor("yellow"), true);
+    assert.strictEqual(isValidColor("purple"), false);
+    assert.strictEqual(isValidColor(null), false);
+
+    assert.strictEqual(isValidPawnIndex(0), true);
+    assert.strictEqual(isValidPawnIndex(3), true);
+    assert.strictEqual(isValidPawnIndex(-1), false);
+    assert.strictEqual(isValidPawnIndex(4), false);
+    assert.strictEqual(isValidPawnIndex("0"), false);
+
+    assert.strictEqual(isValidCountry("BF"), true);
+    assert.strictEqual(isValidCountry("fr"), true);
+    assert.strictEqual(isValidCountry("FRA"), false);
+    assert.strictEqual(isValidCountry("12"), false);
+});
+
+testCase("Minuterie serveur : turnDeadlineAt diffusé, auto-roll puis auto-move", () => {
+    assert.strictEqual(TURN_DURATION_MS, 30000);
+    const gm = creerGestionnaireDeRooms();
+    const { room } = gm.createRoom("h1", "Alice");
+    gm.joinRoom(room.roomId, "g1", "Bob");
+    const emitted = [];
+    const emitRoom = (rId, ev, data) => emitted.push({ rId, ev, data });
+
+    const startRes = handleGameStartRequest({
+        gestionnaireRooms: gm,
+        roomId: room.roomId,
+        clientId: "h1",
+        emitRoom
+    });
+    assert.strictEqual(startRes.ok, true);
+    assert.ok(Number.isFinite(startRes.turnDeadlineAt));
+    assert.strictEqual(startRes.turnDurationMs, TURN_DURATION_MS);
+
+    const view = sanitizeRoomForBroadcast(room);
+    assert.ok(Number.isFinite(view.turnDeadlineAt));
+    const gameView = versVueClientPartie(room);
+    assert.ok(Number.isFinite(gameView.turnDeadlineAt));
+
+    // Expiration 1 : pas encore lancé -> auto_roll avec un 6
+    const t1 = handleTurnTimeout({
+        gestionnaireRooms: gm,
+        roomId: room.roomId,
+        emitRoom,
+        randomIntFn: () => 6,
+        nowFn: () => 50000,
+        scheduleTimer: false
+    });
+    assert.strictEqual(t1.ok, true);
+    assert.strictEqual(t1.action, "auto_roll");
+    assert.strictEqual(t1.timeouts, 1);
+    assert.strictEqual(room.gameState.diceRolled, true);
+    assert.strictEqual(room.gameState.diceValue, 6);
+    assert.ok(emitted.some(e => e.ev === "TURN_TIMEOUT_ACTION" && e.data.action === "auto_roll"));
+
+    // Expiration 2 : dé lancé avec coups légaux -> auto_move
+    const t2 = handleTurnTimeout({
+        gestionnaireRooms: gm,
+        roomId: room.roomId,
+        emitRoom,
+        nowFn: () => 80000,
+        scheduleTimer: false
+    });
+    assert.strictEqual(t2.ok, true);
+    assert.strictEqual(t2.action, "auto_move");
+    assert.strictEqual(t2.timeouts, 2);
+    assert.strictEqual(room.gameState.diceRolled, false);
+    assert.ok(emitted.some(e => e.ev === "TURN_TIMEOUT_ACTION" && e.data.action === "auto_move"));
+
+    // Une action manuelle remet le compteur de timeouts du joueur à 0
+    const activeColor = room.gameState.activePlayers[room.gameState.currentPlayerIndex];
+    const activePlayer = room.players.find(p => p.color === activeColor);
+    const manualRoll = handleGameRollRequest({
+        gestionnaireRooms: gm,
+        roomId: room.roomId,
+        clientId: activePlayer.clientId,
+        randomIntFn: () => 2,
+        emitRoom,
+        scheduleTimer: false
+    });
+    assert.strictEqual(manualRoll.ok, true);
+    assert.strictEqual(room.turnTimeouts[activeColor], 0);
+    clearTurnTimer(room);
+});
+
+testCase("1v1 Classé : 3 timeouts consécutifs déclenchent forfeit_timeout et règlent l'Elo", () => {
+    assert.strictEqual(MAX_RANKED_TIMEOUTS, 3);
+    const gm = creerGestionnaireDeRooms();
+    const store = createLeaderboardStore({ persist: false });
+    const created = gm.createRankedRoom(
+        { clientId: "rk-a", socketId: "sa", playerId: "p-rk-a", pseudo: "Alpha", country: "BF", elo: 1000, tier: "Argent", isCreator: false },
+        { clientId: "rk-b", socketId: "sb", playerId: "p-rk-b", pseudo: "Beta", country: "FR", elo: 1000, tier: "Argent", isCreator: false }
+    );
+    const room = created.room;
+    room.turnTimeouts = {};
+    const emitted = [];
+    const emitRoom = (rId, ev, data) => emitted.push({ rId, ev, data });
+
+    // Timeout 1 : auto-roll de 6 (garde la main sur red)
+    const t1 = handleTurnTimeout({
+        gestionnaireRooms: gm,
+        roomId: room.roomId,
+        emitRoom,
+        store,
+        randomIntFn: () => 6,
+        scheduleTimer: false
+    });
+    assert.strictEqual(t1.action, "auto_roll");
+    assert.strictEqual(room.rankedSettled, false);
+
+    // Timeout 2 : auto-move (garde la main sur red grâce au 6)
+    const t2 = handleTurnTimeout({
+        gestionnaireRooms: gm,
+        roomId: room.roomId,
+        emitRoom,
+        store,
+        scheduleTimer: false
+    });
+    assert.strictEqual(t2.action, "auto_move");
+    assert.strictEqual(room.rankedSettled, false);
+
+    // Timeout 3 : forfait automatique de red -> blue gagne
+    const t3 = handleTurnTimeout({
+        gestionnaireRooms: gm,
+        roomId: room.roomId,
+        emitRoom,
+        store,
+        scheduleTimer: false
+    });
+    assert.strictEqual(t3.ok, true);
+    assert.strictEqual(t3.action, "forfeit");
+    assert.strictEqual(t3.winnerColor, "blue");
+    assert.strictEqual(room.rankedSettled, true);
+    assert.strictEqual(room.status, "finished");
+    assert.ok(emitted.some(e => e.ev === "GAME_FINISHED_FORFEIT" && e.data.reason === "forfeit_timeout"));
+    clearTurnTimer(room);
+});
+
+testCase("Badges : calcul exact des 9 badges (dont Fondateur réservé au créateur vérifié)", () => {
+    const vm = require("vm");
+    const scriptSrc = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
+    const tiersMatch = scriptSrc.match(/const GOLD_OR_HIGHER_TIERS = new Set\([^\n]+\);/);
+    const fnMatch = scriptSrc.match(/function computeUnlockedBadges\(ctx\) \{[\s\S]*?\n\}/);
+    assert.ok(tiersMatch && fnMatch, "computeUnlockedBadges introuvable dans script.js");
+
+    const sandbox = {};
+    vm.runInNewContext(tiersMatch[0] + "\n" + fnMatch[0], sandbox);
+    const compute = (ctx) => Array.from(sandbox.computeUnlockedBadges(ctx));
+
+    // Joueur débutant : aucun badge
+    assert.deepStrictEqual(compute({}), []);
+
+    // Sans preuve créateur, Fondateur n'est jamais débloqué
+    const standard = compute({
+        wins: 1,
+        lifetimeCaptures: 5,
+        bestSixesInMatch: 3,
+        bestStreak: 3,
+        rankedMatchesCompleted: 1,
+        tier: "Or",
+        elo: 1050,
+        playedWithFlag: true,
+        testedSkins: ["classic", "gold", "neon"],
+        isCreator: false
+    });
+    assert.deepStrictEqual(standard.sort(), [
+        "champion_gold",
+        "collector",
+        "first_win",
+        "hunter",
+        "lucky_hand",
+        "ranked_active",
+        "streak_3",
+        "traveler"
+    ]);
+    assert.strictEqual(standard.includes("founder"), false);
+
+    // Avec isCreator vérifié serveur : les 9 badges sont présents
+    const founder = compute({
+        wins: 2,
+        lifetimeCaptures: 10,
+        bestSixesInMatch: 4,
+        bestStreak: 5,
+        rankedMatchesCompleted: 2,
+        elo: 1120,
+        playedWithFlag: true,
+        testedSkins: ["classic", "gold", "jade", "founder"],
+        isCreator: true
+    });
+    assert.strictEqual(founder.includes("founder"), true);
+    assert.strictEqual(founder.length, 9);
+
+    // Doublons de skins ne comptent pas comme 3 skins distincts
+    const dupSkins = compute({ testedSkins: ["classic", "classic", "classic"] });
+    assert.strictEqual(dupSkins.includes("collector"), false);
+});
+
 Promise.all(pendingAsyncTests).then(() => {
     console.log(process.exitCode ? "\n✗ DES TESTS ONT ÉCHOUÉ" : "\n✓ TOUS LES TESTS PASSENT");
 });
+

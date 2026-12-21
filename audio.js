@@ -16,6 +16,7 @@
 
     let preferences = readPreferences();
     let audioContext = null;
+    let noiseBuffer = null;
     let ambientTimer = null;
     let ambientGain = null;
     let ambientIndex = 0;
@@ -70,6 +71,18 @@
         }
     }
 
+    function getNoiseBuffer(context) {
+        if (noiseBuffer) return noiseBuffer;
+        const len = Math.max(1, Math.floor(context.sampleRate * 0.35));
+        const buf = context.createBuffer(1, len, context.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+            data[i] = Math.random() * 2 - 1;
+        }
+        noiseBuffer = buf;
+        return noiseBuffer;
+    }
+
     function runWithAudioContext(callback) {
         const context = getAudioContext();
         if (!context) return;
@@ -88,27 +101,63 @@
         const oscillator = context.createOscillator();
         const envelope = context.createGain();
         oscillator.type = type || "sine";
-        oscillator.frequency.setValueAtTime(frequency, startTime);
+        oscillator.frequency.setValueAtTime(Math.max(24, frequency), startTime);
         if (endFrequency) {
-            oscillator.frequency.exponentialRampToValueAtTime(endFrequency, startTime + duration);
+            oscillator.frequency.exponentialRampToValueAtTime(Math.max(24, endFrequency), startTime + duration);
         }
         envelope.gain.setValueAtTime(0.0001, startTime);
-        envelope.gain.exponentialRampToValueAtTime(Math.max(volume, 0.0002), startTime + 0.012);
+        envelope.gain.exponentialRampToValueAtTime(Math.max(volume, 0.0002), startTime + 0.01);
         envelope.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
         oscillator.connect(envelope);
         envelope.connect(output || context.destination);
         oscillator.start(startTime);
-        oscillator.stop(startTime + duration + 0.015);
+        oscillator.stop(startTime + duration + 0.02);
         oscillator.onended = function () {
             oscillator.disconnect();
             envelope.disconnect();
         };
     }
 
+    function scheduleFilteredNoise(context, startTime, duration, volume, filterType, freq, endFreq, q) {
+        if (typeof context.createBuffer !== "function" || typeof context.createBiquadFilter !== "function") return;
+        const source = context.createBufferSource();
+        source.buffer = getNoiseBuffer(context);
+        const filter = context.createBiquadFilter();
+        filter.type = filterType || "bandpass";
+        filter.frequency.setValueAtTime(Math.max(60, freq || 1200), startTime);
+        if (endFreq) {
+            filter.frequency.exponentialRampToValueAtTime(Math.max(60, endFreq), startTime + duration);
+        }
+        filter.Q.setValueAtTime(q || 1.6, startTime);
+        const env = context.createGain();
+        env.gain.setValueAtTime(0.0001, startTime);
+        env.gain.exponentialRampToValueAtTime(Math.max(volume, 0.0002), startTime + 0.01);
+        env.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+        source.connect(filter);
+        filter.connect(env);
+        env.connect(context.destination);
+        source.start(startTime);
+        source.stop(startTime + duration + 0.02);
+        source.onended = function () {
+            source.disconnect();
+            filter.disconnect();
+            env.disconnect();
+        };
+    }
+
+    function normalizeSkin(skinId) {
+        return typeof skinId === "string" && skinId.trim()
+            ? skinId.trim().toLowerCase()
+            : "classic";
+    }
+
     function canPlay(setting) {
         return preferences.masterEnabled && preferences[setting];
     }
 
+    /* ------------------------------------------------------------------
+       Base Core SFX
+       ------------------------------------------------------------------ */
     function playDiceRoll() {
         if (!canPlay("sfxEnabled")) return;
         runWithAudioContext(function (context) {
@@ -119,32 +168,169 @@
         });
     }
 
-    function playTokenStep(delayMs) {
+    /* ------------------------------------------------------------------
+       10 Unique Skin SFX Profiles (Web Audio API — zero external audio)
+       ------------------------------------------------------------------ */
+    function scheduleSkinStep(context, start, skinId) {
+        switch (skinId) {
+            case "frost":
+                // Crissement cristallin aigu + glissade sur glace
+                scheduleFilteredNoise(context, start, 0.11, 0.018, "bandpass", 2800, 4600, 3.2);
+                scheduleTone(context, 1520, start, 0.09, 0.012, "sine", 1960);
+                break;
+            case "gold":
+                // Tintement métallique feutré noble
+                scheduleTone(context, 660, start, 0.13, 0.020, "triangle", 640);
+                scheduleTone(context, 1320, start + 0.008, 0.14, 0.010, "sine", 1290);
+                break;
+            case "flag":
+                // Petit tambour / percussion sèche
+                scheduleTone(context, 165, start, 0.075, 0.038, "triangle", 98);
+                scheduleFilteredNoise(context, start, 0.045, 0.020, "highpass", 1700, 2200, 1.0);
+                break;
+            case "neon":
+                // Bip/whoosh synthé futuriste
+                scheduleTone(context, 280, start, 0.095, 0.018, "sawtooth", 960);
+                scheduleTone(context, 880, start + 0.01, 0.065, 0.010, "sine", 1420);
+                break;
+            case "voxel":
+                // Pop/bloc 8-bit boisé
+                scheduleTone(context, 290, start, 0.06, 0.016, "square", 430);
+                scheduleTone(context, 190, start, 0.045, 0.016, "triangle", 140);
+                break;
+            case "cosmic":
+                // Bourdonnement spatial doux
+                scheduleTone(context, 220, start, 0.14, 0.017, "sine", 310);
+                scheduleTone(context, 332, start + 0.01, 0.15, 0.010, "sine", 465);
+                break;
+            case "jade":
+                // Pierre qui frotte / tape grave
+                scheduleTone(context, 126, start, 0.11, 0.036, "triangle", 82);
+                scheduleFilteredNoise(context, start, 0.055, 0.014, "bandpass", 620, 420, 2.2);
+                break;
+            case "sakura":
+                // Note flûte / koto douce
+                scheduleTone(context, 587.33, start, 0.13, 0.016, "sine", 578);
+                scheduleTone(context, 880, start + 0.015, 0.10, 0.008, "triangle", 865);
+                break;
+            case "founder":
+                // Résonance grave élégante + nuance or
+                scheduleTone(context, 146.83, start, 0.15, 0.028, "sine", 110);
+                scheduleTone(context, 587.33, start + 0.012, 0.14, 0.011, "sine", 622);
+                break;
+            case "classic":
+            default:
+                // Petit toc en bois/céramique net
+                scheduleTone(context, 185, start, 0.085, 0.035, "triangle", 125);
+                scheduleTone(context, 330, start, 0.045, 0.012, "sine", 245);
+                break;
+        }
+    }
+
+    function scheduleSkinCapture(context, start, skinId) {
+        switch (skinId) {
+            case "frost":
+                // Carillon de glace scintillant
+                scheduleFilteredNoise(context, start, 0.16, 0.022, "highpass", 3200, 5600, 2.0);
+                [1760, 2217.46, 2637.02].forEach(function (f, i) {
+                    scheduleTone(context, f, start + i * 0.045, 0.28, 0.014, "sine");
+                });
+                break;
+            case "gold":
+                // Accord / cloche dorée majestueuse
+                [523.25, 659.25, 783.99, 1046.5].forEach(function (f, i) {
+                    scheduleTone(context, f, start + i * 0.02, 0.42, 0.018, "triangle", f * 0.995);
+                });
+                break;
+            case "flag":
+                // Fanfare courte 2 notes + tambour
+                scheduleTone(context, 150, start, 0.10, 0.04, "triangle", 90);
+                scheduleTone(context, 587.33, start + 0.02, 0.13, 0.020, "triangle");
+                scheduleTone(context, 880, start + 0.13, 0.24, 0.022, "triangle");
+                break;
+            case "neon":
+                // Zap électrique percutant
+                scheduleTone(context, 1180, start, 0.16, 0.024, "sawtooth", 145);
+                scheduleTone(context, 820, start + 0.03, 0.13, 0.018, "square", 190);
+                scheduleFilteredNoise(context, start, 0.09, 0.018, "bandpass", 2400, 900, 2.4);
+                break;
+            case "voxel":
+                // Bloc cassé rétro 8-bit
+                [460, 340, 240, 150].forEach(function (f, i) {
+                    scheduleTone(context, f, start + i * 0.032, 0.055, 0.018, "square", f * 0.8);
+                });
+                scheduleFilteredNoise(context, start, 0.08, 0.022, "bandpass", 1500, 600, 1.5);
+                break;
+            case "cosmic":
+                // Whoosh cosmique grave/aigu
+                scheduleFilteredNoise(context, start, 0.30, 0.024, "bandpass", 180, 1600, 1.8);
+                scheduleTone(context, 130, start, 0.28, 0.026, "sine", 540);
+                scheduleTone(context, 987.77, start + 0.10, 0.28, 0.012, "sine", 1318.5);
+                break;
+            case "jade":
+                // Gong grave court de temple
+                scheduleTone(context, 110, start, 0.50, 0.042, "triangle", 104);
+                scheduleTone(context, 165, start, 0.44, 0.022, "sine", 158);
+                scheduleTone(context, 276, start, 0.32, 0.014, "sine", 268);
+                break;
+            case "sakura":
+                // Carillon zen en cascade
+                [1046.5, 1318.51, 1567.98, 2093].forEach(function (f, i) {
+                    scheduleTone(context, f, start + i * 0.05, 0.34, 0.013, "sine");
+                });
+                break;
+            case "founder":
+                // Carillon royal grave & brillant
+                scheduleTone(context, 146.83, start, 0.42, 0.034, "sine", 138);
+                [293.66, 440, 587.33, 880].forEach(function (f, i) {
+                    scheduleTone(context, f, start + i * 0.025, 0.42, 0.016, "triangle");
+                });
+                break;
+            case "classic":
+            default:
+                // Clack sec net
+                scheduleTone(context, 205, start, 0.13, 0.045, "triangle", 112);
+                scheduleTone(context, 470, start, 0.045, 0.014, "sine", 290);
+                break;
+        }
+    }
+
+    function playTokenStep(delayMs, skinId) {
         if (!canPlay("sfxEnabled")) return;
         const delay = Math.max(0, Math.min(Number(delayMs) || 0, 1200)) / 1000;
+        const id = normalizeSkin(skinId);
         runWithAudioContext(function (context) {
-            const start = context.currentTime + delay + 0.008;
-            scheduleTone(context, 185, start, 0.085, 0.035, "triangle", 125);
-            scheduleTone(context, 330, start, 0.045, 0.012, "sine", 245);
+            scheduleSkinStep(context, context.currentTime + delay + 0.008, id);
         });
     }
 
-    function playTokenExit() {
+    function playCapture(skinId) {
         if (!canPlay("sfxEnabled")) return;
+        const id = normalizeSkin(skinId);
         runWithAudioContext(function (context) {
-            const start = context.currentTime + 0.01;
-            [523.25, 659.25, 783.99].forEach(function (frequency, index) {
-                scheduleTone(context, frequency, start + index * 0.075, 0.22, 0.018, "sine");
-            });
+            scheduleSkinCapture(context, context.currentTime + 0.008, id);
         });
     }
 
-    function playCapture() {
+    function playSkinPreview(skinId) {
         if (!canPlay("sfxEnabled")) return;
+        const id = normalizeSkin(skinId);
         runWithAudioContext(function (context) {
             const start = context.currentTime + 0.008;
-            scheduleTone(context, 205, start, 0.13, 0.045, "triangle", 112);
-            scheduleTone(context, 470, start, 0.045, 0.012, "sine", 290);
+            scheduleSkinStep(context, start, id);
+            scheduleTone(context, id === "frost" ? 1318 : id === "founder" ? 440 : 659.25, start + 0.055, 0.14, 0.010, "sine");
+        });
+    }
+
+    function playTokenExit(skinId) {
+        if (!canPlay("sfxEnabled")) return;
+        const id = normalizeSkin(skinId);
+        runWithAudioContext(function (context) {
+            const start = context.currentTime + 0.01;
+            scheduleSkinStep(context, start, id);
+            [523.25, 659.25, 783.99].forEach(function (frequency, index) {
+                scheduleTone(context, frequency, start + 0.03 + index * 0.065, 0.20, 0.016, "sine");
+            });
         });
     }
 
@@ -263,6 +449,7 @@
         playTokenStep,
         playTokenExit,
         playCapture,
+        playSkinPreview,
         playArrive,
         playWin
     });

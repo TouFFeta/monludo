@@ -9,46 +9,96 @@
 
     const SKIN_CATALOG = Object.freeze({
         classic: Object.freeze({
-            name: "Classique Émail",
-            description: "Couleurs franches, bord émaillé et traînée discrète.",
+            name: "Classique Émail V2",
+            description: "Porcelaine satinée franche, fin filet ivoire ornemental et traînée de pointillés blancs.",
             rarity: "Défaut",
             rarityClass: "default",
-            includes: "Base émaillée · Pions brillants · Reflet léger"
+            category: "classique",
+            includes: "Base porcelaine · Pions 3D satinés · Pointillés"
         }),
         frost: Object.freeze({
-            name: "Noël Givré",
-            description: "Givre cristallin aux coins, fine bordure de neige et pions de cristal.",
+            name: "Noël Givré V2",
+            description: "Bordure en glace cristalline, neige aux angles, flocon gravé et pions effet cristal glacé.",
             rarity: "Hiver",
             rarityClass: "winter",
-            includes: "Base givrée · Pions cristal · Poudreuse"
+            category: "saison",
+            pawnSprite: "/assets/skins/frost-pawn.png",
+            includes: "Base givrée · Pions cristal · Flocons"
         }),
         gold: Object.freeze({
-            name: "Or Impérial",
-            description: "Or brossé gravé, médaillons précieux et étincelles dorées.",
+            name: "Or Impérial V2",
+            description: "Cadre or champagne ciselé, velours royal profond et pions couronnés aux étincelles dorées.",
             rarity: "Légendaire",
             rarityClass: "legendary",
-            includes: "Or gravé · Médaillons · Étincelles"
+            category: "prestige",
+            baseTexture: "/assets/skins/gold-base.jpg",
+            pawnSprite: "/assets/skins/gold-pawn.png",
+            includes: "Or ciselé · Velours · Étincelles d’or"
         }),
         flag: Object.freeze({
-            name: "Drapeau National",
-            description: "Les couleurs et l’emblème du pays habillent votre base et vos pions.",
+            name: "Drapeau National V2",
+            description: "Tissu satiné cousu d’or aux couleurs du pays, pions emblème et traînée ruban tricolore.",
             rarity: "Pays",
             rarityClass: "nation",
-            includes: "Base drapeau · Pions emblème · Ruban"
+            category: "nation",
+            includes: "Tissu satiné · Pions emblème · Ruban"
         }),
         neon: Object.freeze({
-            name: "Néon Polaire",
-            description: "Ardoise sombre, circuits lumineux et pions à anneau néon.",
+            name: "Néon Polaire V2",
+            description: "Ardoise mate, circuits cyan gravés, pions cerclés lumineux et tirets électriques.",
             rarity: "Épique",
             rarityClass: "epic",
-            includes: "Circuits néon · Anneau · Laser"
+            category: "univers",
+            pawnSprite: "/assets/skins/neon-pawn.png",
+            includes: "Circuits cyan · Halo néon · Tirets"
+        }),
+        voxel: Object.freeze({
+            name: "Voxel / Bloc",
+            description: "Prairie pixelisée, planches de bois chaud et pions cubiques 3D originaux avec éclats de pixels.",
+            rarity: "Épique",
+            rarityClass: "epic",
+            category: "univers",
+            baseTexture: "/assets/skins/voxel-base.jpg",
+            pawnSprite: "/assets/skins/voxel-pawn.png",
+            includes: "Base bois & herbe · Pions bloc 3D · Pixels"
+        }),
+        cosmic: Object.freeze({
+            name: "Nuit Cosmique",
+            description: "Indigo céleste constellé d’or, pions planètes à anneau incliné et sillage de comète.",
+            rarity: "Légendaire",
+            rarityClass: "legendary",
+            category: "univers",
+            baseTexture: "/assets/skins/cosmic-base.jpg",
+            pawnSprite: "/assets/skins/cosmic-pawn.png",
+            includes: "Constellations · Pions planète · Comète"
+        }),
+        jade: Object.freeze({
+            name: "Temple de Jade",
+            description: "Pierre moussue sculptée, cadre jade impérial, pions totem lisses et poussières dorées.",
+            rarity: "Épique",
+            rarityClass: "epic",
+            category: "univers",
+            pawnSprite: "/assets/skins/jade-pawn.png",
+            includes: "Pierre jade · Pions totem · Feuilles d’or"
+        }),
+        sakura: Object.freeze({
+            name: "Sakura Zen",
+            description: "Cadre bambou pâle, cerisiers en fleurs, pions porcelaine nacrée et pluie de pétales.",
+            rarity: "Épique",
+            rarityClass: "epic",
+            category: "univers",
+            baseTexture: "/assets/skins/sakura-base.jpg",
+            pawnSprite: "/assets/skins/sakura-pawn.png",
+            includes: "Bambou & fleurs · Porcelaine nacrée · Pétales"
         }),
         founder: Object.freeze({
             name: "Fondateur Impérial",
             description: "Édition exclusive des créateurs : or champagne satiné, ébène et halo royal.",
             rarity: "Fondateur",
             rarityClass: "founder",
+            category: "exclusif",
             exclusive: "founder",
+            pawnSprite: "/assets/skins/founder-pawn.png",
             includes: "Or champagne · Ébène · Halo royal"
         })
     });
