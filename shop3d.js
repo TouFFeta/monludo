@@ -421,15 +421,24 @@ function createShop3DViewer() {
     pawnAnchor.add(pawnVisual);
   }
 
+  let orientationResizeTimer = 0;
+
   function handleResize() {
     if (!container || !renderer || !camera || !isMounted) return;
     const rect = container.getBoundingClientRect();
-    const w = Math.max(120, Math.round(rect.width));
-    const h = Math.max(120, Math.round(rect.height));
+    if (rect.width < 10 || rect.height < 10) return;
+    const w = Math.round(rect.width);
+    const h = Math.round(rect.height);
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+  }
+
+  function handleOrientationChange() {
+    window.requestAnimationFrame(handleResize);
+    window.clearTimeout(orientationResizeTimer);
+    orientationResizeTimer = window.setTimeout(handleResize, 160);
   }
 
   function onPointerDown(e) {
@@ -773,6 +782,7 @@ function createShop3DViewer() {
     } else {
       window.addEventListener("resize", handleResize);
     }
+    window.addEventListener("orientationchange", handleOrientationChange);
 
     isMounted = true;
     handleResize();
@@ -1005,6 +1015,9 @@ function createShop3DViewer() {
     window.clearTimeout(sfxTimerId);
     sfxTimerId = 0;
 
+    window.clearTimeout(orientationResizeTimer);
+    orientationResizeTimer = 0;
+    window.removeEventListener("orientationchange", handleOrientationChange);
     if (resizeObserver) {
       resizeObserver.disconnect();
       resizeObserver = null;

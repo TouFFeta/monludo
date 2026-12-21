@@ -1887,6 +1887,7 @@ function createBoard3DEngine() {
     const aspect = w / h;
 
     camera.aspect = aspect;
+    camera.updateProjectionMatrix();
 
     // Exact 8-corner frustum fit for the 16.26-unit board + tallest pawn crowns (1.44y)
     // Guarantees maximum screen presence on desktop (~+12% tighter vs legacy) with zero clipped edges
@@ -1947,14 +1948,25 @@ function createBoard3DEngine() {
     }
   }
 
+  let orientationResizeTimer = 0;
+
   function handleResize() {
     if (!container || !renderer || !camera || disposed) return;
     const rect = container.getBoundingClientRect();
-    const width = Math.max(100, Math.round(rect.width));
-    const height = Math.max(100, Math.round(rect.height));
+    if (rect.width < 10 || rect.height < 10) return;
+    const width = Math.round(rect.width);
+    const height = Math.round(rect.height);
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height, false);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
     updateCameraTarget(false);
+  }
+
+  function handleOrientationChange() {
+    window.requestAnimationFrame(handleResize);
+    window.clearTimeout(orientationResizeTimer);
+    orientationResizeTimer = window.setTimeout(handleResize, 160);
   }
 
   /* ------------------------------------------------------------------------
@@ -1962,13 +1974,15 @@ function createBoard3DEngine() {
      ------------------------------------------------------------------------ */
   function updatePointerNDC(event) {
     const rect = renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return false;
     _vec2.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
     _vec2.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    return true;
   }
 
   function pickPawn(event) {
     if (!renderer || !camera) return null;
-    updatePointerNDC(event);
+    if (!updatePointerNDC(event)) return null;
     raycaster.setFromCamera(_vec2, camera);
     const hits = raycaster.intersectObjects(hitboxes, false);
     if (!hits.length) return null;
@@ -2418,6 +2432,7 @@ function createBoard3DEngine() {
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setClearColor(COLORS.bg, 0);
     renderer.domElement.className = "ludo-3d-canvas";
+    renderer.domElement.style.touchAction = "manipulation";
     renderer.domElement.setAttribute("aria-label", "Plateau de jeu monludo en 3D");
 
     container.innerHTML = "";
@@ -2451,6 +2466,7 @@ function createBoard3DEngine() {
     } else {
       window.addEventListener("resize", handleResize);
     }
+    window.addEventListener("orientationchange", handleOrientationChange);
 
     isReady = true;
     document.body.classList.add("has-board-3d");
@@ -2478,6 +2494,9 @@ function createBoard3DEngine() {
     window.cancelAnimationFrame(frameId);
     window.clearTimeout(frameId);
 
+    window.clearTimeout(orientationResizeTimer);
+    orientationResizeTimer = 0;
+    window.removeEventListener("orientationchange", handleOrientationChange);
     if (resizeObserver) {
       resizeObserver.disconnect();
       resizeObserver = null;

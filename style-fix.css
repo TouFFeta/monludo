@@ -5242,8 +5242,8 @@ body {
   position: relative;
   width: 100%;
   height: 100%;
-  min-width: 240px;
-  min-height: 240px;
+  min-width: 0;
+  min-height: 0;
   aspect-ratio: 1 / 1;
   touch-action: manipulation;
   user-select: none;
@@ -5310,12 +5310,91 @@ body {
    Armurerie 3D Interactive (#shopModal) — Ivoire Studio V2 (Zero glass)
    ========================================================================== */
 .shop-armory-card {
-  width: min(820px, 100%);
-  max-height: 92dvh;
+  width: min(860px, calc(100vw - 24px));
+  max-width: 100%;
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  padding: 18px 20px 14px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   overflow: hidden;
+}
+
+.shop-armory-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-bottom: 0;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #ECE7DC;
+}
+
+.shop-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.shop-header-title-wrap {
+  min-width: 0;
+}
+
+.shop-header-title-wrap h2 {
+  margin: 2px 0 0;
+  font-size: 1.32rem;
+  line-height: 1.18;
+  overflow-wrap: anywhere;
+}
+
+.shop-armory-header .shop-header-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 7px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+@media (min-width: 769px) {
+  .shop-armory-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 12px;
+  }
+  .shop-header-top {
+    display: contents;
+  }
+  .shop-header-title-wrap {
+    order: 1;
+  }
+  .shop-armory-header .shop-header-right {
+    order: 2;
+    flex-wrap: nowrap;
+  }
+  .shop-close-btn-mobile {
+    order: 3;
+  }
+}
+
+.shop-armory-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #C8BCA8 #F7F4EE;
+  padding-right: 2px;
 }
 
 .shop-armory-layout {
@@ -5323,24 +5402,29 @@ body {
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
   gap: 18px;
   align-items: stretch;
-  min-height: 0;
+  min-width: 0;
 }
 
 .shop-stage-panel {
   position: relative;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   border-radius: 18px;
   background: radial-gradient(circle at 50% 38%, #FFFDF9 0%, #EFE7D8 100%);
   border: 1.5px solid #DDD2BE;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 8px 22px rgba(45, 36, 28, 0.08);
   overflow: hidden;
-  min-height: 290px;
+  aspect-ratio: 4 / 3;
+  min-height: 220px;
 }
 
 .shop-3d-stage {
   position: relative;
   width: 100%;
   height: 100%;
-  min-height: 290px;
+  min-width: 0;
+  min-height: 0;
   cursor: grab;
 }
 
@@ -5348,8 +5432,8 @@ body {
 
 .shop-3d-canvas {
   display: block;
-  width: 100%;
-  height: 100%;
+  width: 100% !important;
+  height: 100% !important;
   touch-action: pan-y;
 }
 
@@ -5361,6 +5445,8 @@ body {
   align-items: center;
   justify-content: center;
   gap: 10px;
+  padding: 12px;
+  text-align: center;
   color: #5C4F40;
   font-size: 0.85rem;
   font-weight: 600;
@@ -5379,17 +5465,18 @@ body {
 
 .shop-stage-rarity {
   position: absolute;
-  top: 12px;
-  left: 12px;
+  top: 10px;
+  left: 10px;
   pointer-events: none;
 }
 
 .shop-stage-hint {
   position: absolute;
-  bottom: 10px;
+  bottom: 9px;
   left: 50%;
   transform: translateX(-50%);
-  font-size: 0.72rem;
+  max-width: calc(100% - 16px);
+  font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.01em;
   color: #6B5D4D;
@@ -5398,6 +5485,8 @@ body {
   border-radius: 999px;
   padding: 3px 10px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   pointer-events: none;
 }
 
@@ -5405,7 +5494,7 @@ body {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -5413,28 +5502,31 @@ body {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 
 .shop-selected-name {
   margin: 0;
-  font-size: 1.42rem;
+  font-size: 1.38rem;
   font-weight: 800;
   line-height: 1.15;
   color: #2D241C;
+  overflow-wrap: anywhere;
 }
 
 .shop-selected-desc {
   margin: 0;
-  font-size: 0.90rem;
-  line-height: 1.45;
+  font-size: 0.88rem;
+  line-height: 1.42;
   color: #5E5042;
 }
 
 .shop-selected-includes {
   display: inline-block;
   align-self: flex-start;
+  max-width: 100%;
   margin-top: 2px;
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   font-weight: 700;
   color: #6F5F4B;
   background: #F3EDE1;
@@ -5446,18 +5538,21 @@ body {
 .shop-controls-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
+  min-width: 0;
 }
 
 .shop-color-bar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
 .shop-color-dot {
-  width: 30px;
-  height: 30px;
+  width: 34px;
+  height: 34px;
   border-radius: 999px;
   border: 2.5px solid #FFFDF9;
   box-shadow: 0 0 0 1.5px #D6C9B4, 0 2px 6px rgba(45, 36, 28, 0.14);
@@ -5472,29 +5567,38 @@ body {
 
 .shop-color-dot:hover { transform: scale(1.08); }
 .shop-color-dot.active {
-  transform: scale(1.12);
+  transform: scale(1.1);
   box-shadow: 0 0 0 2.5px #2D241C, 0 4px 10px rgba(45, 36, 28, 0.22);
 }
 
 .shop-armory-flags {
-  max-height: 78px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 88px;
   overflow-y: auto;
   padding: 2px 0;
   margin: 0;
+  min-width: 0;
 }
 
 .shop-armory-flags[hidden] { display: none; }
 
 .shop-armory-actions {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 10px;
-  align-items: center;
+  position: relative;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
 }
 
 .shop-test-btn {
-  height: 44px;
-  padding: 0 16px;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 14px;
   border-radius: 12px;
   border: 1.5px solid #D5C8B3;
   background: #FBF7EE;
@@ -5514,25 +5618,39 @@ body {
 .shop-test-btn:active { transform: translateY(1px); }
 
 .shop-armory-equip {
-  height: 44px;
-  width: 100%;
-  font-size: 0.94rem;
+  flex: 1.35 1 0;
+  min-width: 0;
+  min-height: 44px;
+  width: auto;
+  font-size: 0.92rem;
+  white-space: nowrap;
+}
+
+.shop-status {
+  margin: 0;
+  min-height: 1.1em;
+  font-size: 0.78rem;
 }
 
 .shop-carousel-wrap {
   position: relative;
+  flex: 0 0 auto;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  margin-top: 2px;
   border-top: 1px solid #E8DEC9;
-  padding-top: 8px;
+  padding-top: 10px;
+  background: var(--bg-surface);
+  z-index: 1;
 }
 
 .shop-carousel-arrow {
   flex: 0 0 auto;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   border-radius: 999px;
   border: 1.5px solid #D8CBB4;
   background: #FBF8F2;
@@ -5562,29 +5680,34 @@ body {
   display: flex !important;
   flex-direction: row;
   flex-wrap: nowrap;
-  gap: 10px;
+  gap: 8px;
+  min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 6px 4px 6px;
-  scroll-snap-type: x proximity;
+  padding: 4px 2px 6px;
+  scroll-snap-type: x mandatory;
   -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: #D2C6B2 transparent;
   border-top: none;
   margin: 0;
 }
 
 .shop-armory-carousel::-webkit-scrollbar {
-  display: none;
-  width: 0;
-  height: 0;
+  height: 4px;
+}
+
+.shop-armory-carousel::-webkit-scrollbar-thumb {
+  background: #D2C6B2;
+  border-radius: 999px;
 }
 
 .shop-armory-item {
-  flex: 0 0 92px;
-  min-width: 92px;
-  width: 92px;
-  padding: 7px 6px 6px;
+  position: relative;
+  flex: 0 0 88px;
+  min-width: 88px;
+  width: 88px;
+  padding: 7px 5px 6px;
   border-radius: 14px;
   background: #FBF8F2;
   border: 2px solid #E3D8C5;
@@ -5608,12 +5731,12 @@ body {
   box-shadow: 0 6px 14px rgba(234, 80, 63, 0.18);
 }
 
-.shop-armory-item.is-locked { opacity: 0.80; }
+.shop-armory-item.is-locked { opacity: 0.85; }
 
 .shop-armory-swatch {
   position: relative;
-  width: 58px;
-  height: 58px;
+  width: 56px;
+  height: 56px;
   border-radius: 12px;
   border: 1.5px solid rgba(45, 36, 28, 0.12);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
@@ -5675,41 +5798,87 @@ body {
 }
 
 .shop-armory-label {
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 700;
   line-height: 1.15;
   color: #3A3026;
   text-align: center;
   width: 100%;
   white-space: nowrap;
-  overflow: visible;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-@media (max-width: 680px) {
-  .shop-armory-card {
-    padding: 14px;
-    gap: 10px;
-    max-height: 94dvh;
-    overflow-y: auto;
-  }
+/* Tablet portrait & mobile (1 colonne verticale, header 2 lignes si besoin) */
+@media (max-width: 899px) {
   .shop-armory-layout {
     grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
+    gap: 12px;
   }
-  .shop-stage-panel,
-  .shop-3d-stage {
-    min-height: 205px;
-    height: 205px;
+  .shop-stage-panel {
+    aspect-ratio: 4 / 3;
+    min-height: 0;
+    max-height: 280px;
+  }
+}
+
+@media (max-width: 768px) {
+  .shop-armory-card {
+    width: calc(100vw - 16px);
+    max-width: 100%;
+    max-height: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    padding: 12px 12px 10px;
+    gap: 10px;
+    border-radius: 18px;
+  }
+  .shop-armory-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding-bottom: 8px;
+  }
+  .shop-header-top {
+    width: 100%;
+    align-items: flex-start;
+  }
+  .shop-header-title-wrap h2 {
+    font-size: 1.14rem;
+  }
+  .shop-armory-header .shop-header-right {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+  .shop-armory-header .shop-profile-link {
+    margin-left: auto;
+    min-height: 36px;
+    padding: 0 11px;
+  }
+  .shop-stage-panel {
+    max-height: 240px;
   }
   .shop-selected-name { font-size: 1.18rem; }
-  .shop-selected-desc { font-size: 0.82rem; line-height: 1.35; }
-  .shop-carousel-wrap { gap: 4px; padding-top: 6px; }
-  .shop-carousel-arrow { width: 26px; height: 26px; font-size: 1.15rem; }
-  .shop-armory-carousel { gap: 8px; }
-  .shop-armory-item { flex: 0 0 84px; min-width: 84px; width: 84px; padding: 6px 4px 5px; }
+  .shop-selected-desc { font-size: 0.82rem; line-height: 1.38; }
+  .shop-carousel-wrap { gap: 4px; padding-top: 8px; }
+  .shop-carousel-arrow { width: 28px; height: 28px; font-size: 1.15rem; }
+  .shop-armory-item { flex: 0 0 82px; min-width: 82px; width: 82px; padding: 6px 4px 5px; }
   .shop-armory-swatch { width: 52px; height: 52px; }
-  .shop-armory-label { font-size: 0.69rem; }
-  .shop-stage-hint { font-size: 0.66rem; bottom: 7px; }
+  .shop-armory-label { font-size: 0.68rem; }
+  .shop-stage-hint { font-size: 0.65rem; bottom: 7px; }
+}
+
+@media (max-width: 360px) {
+  .shop-armory-actions {
+    flex-direction: column;
+  }
+  .shop-test-btn,
+  .shop-armory-equip {
+    width: 100%;
+    flex: 1 1 auto;
+  }
+  .shop-stage-panel {
+    max-height: 210px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -6511,18 +6680,27 @@ body[data-season="summer"] .snowfall {
 
 .shop-armory-price {
   position: absolute;
-  left: 6px;
-  bottom: 6px;
+  left: 50%;
+  bottom: 4px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: auto;
+  max-width: calc(100% - 4px);
   padding: 2px 6px;
   border-radius: 999px;
   background: #FFF9E6;
   border: 1px solid #D9B45A;
   color: #6E4909;
-  font-size: 0.65rem;
+  font-size: 0.64rem;
   font-weight: 800;
   line-height: 1.2;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
+  z-index: 3;
 }
 
 .profile-gift-card {
@@ -7019,3 +7197,547 @@ body.is-spectator-mode .turn-action-row #diceButton {
     line-height: 1.3;
   }
 }
+
+/* ==========================================================================
+   REFONTE RESPONSIVE GLOBALE — MOBILE, TABLETTE & PAYSAGE (Ivoire Studio V2)
+   Zéro glassmorphism, zéro backdrop-filter, safe-areas & 100dvh partout.
+   ========================================================================== */
+
+/* Sécurité anti-overflow & flex/grid min-width: 0 */
+.home-screen,
+.game-screen,
+.home-main,
+.game-layout,
+.board-stage,
+.game-sidebar,
+.turn-card,
+.players-card,
+.player-row,
+.player-row-text,
+.online-lobby-section,
+.online-room-code-box,
+.ranking-panel,
+.profile-modal-body,
+.profile-hero-card,
+.profile-identity-copy,
+.profile-custom-box,
+.profile-cosmetic-item,
+.profile-challenge-card,
+.profile-history-row,
+.winner-podium-card,
+.winner-actions {
+  min-width: 0;
+}
+
+/* Modale Profil : header fixe + corps scrollable */
+.profile-modal-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 18px 18px 16px;
+  gap: 12px;
+}
+
+.profile-modal-header {
+  flex: 0 0 auto;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #ECE7DC;
+}
+
+.profile-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: #C8BCA8 #F7F4EE;
+}
+
+.profile-modal-body::-webkit-scrollbar {
+  width: 6px;
+}
+
+.profile-modal-body::-webkit-scrollbar-track {
+  background: #F7F4EE;
+  border-radius: 999px;
+}
+
+.profile-modal-body::-webkit-scrollbar-thumb {
+  background: #C8BCA8;
+  border-radius: 999px;
+}
+
+/* Boutons et zones tactiles confortables */
+.modal-close-btn {
+  min-width: 40px;
+  min-height: 40px;
+}
+
+.icon-pill-btn {
+  min-width: 42px;
+  min-height: 42px;
+}
+
+/* Règles globales modales sur mobile & tablette portrait (<= 768px) */
+@media (max-width: 768px) {
+  .ui-modal,
+  .shop-modal,
+  .online-lobby-modal,
+  .ranking-modal,
+  .winner-overlay {
+    padding: max(8px, env(safe-area-inset-top, 0px)) max(8px, env(safe-area-inset-right, 0px)) max(8px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
+  }
+
+  .ui-modal-card,
+  .profile-modal-card,
+  .online-lobby-card,
+  .ranking-card,
+  .settings-card,
+  .winner-podium-card {
+    width: calc(100vw - 16px);
+    max-width: 100%;
+    max-height: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    padding: 16px 14px;
+    border-radius: 18px;
+  }
+
+  .online-lobby-card,
+  .ranking-card,
+  .settings-card,
+  .config-modal-card,
+  .rules-modal-card,
+  .ranked-modal-card,
+  .ios-install-card,
+  .winner-podium-card {
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .online-room-code-box {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .online-invite-actions {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .online-invite-actions .ghost-button {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 12px;
+  }
+
+  .ranking-table-wrap {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Badges profil : 2 colonnes propres sur mobile */
+  .profile-badges-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 7px;
+  }
+
+  .profile-badge-card {
+    padding: 8px 8px;
+    gap: 6px;
+  }
+
+  .profile-badge-title,
+  .profile-badge-desc {
+    white-space: normal;
+    line-height: 1.22;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+
+  .profile-stats-grid,
+  .profile-cosmetics-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .profile-footer-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .profile-footer-actions > button {
+    min-height: 44px;
+    width: 100%;
+  }
+
+  .winner-secondary-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Barre supérieure & accueil mobile compact (<= 640px) */
+@media (max-width: 640px) {
+  .home-header {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .home-header-inner {
+    height: 54px;
+    padding: 0 10px;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .brand-name {
+    font-size: 1.1rem;
+  }
+
+  .home-header-actions {
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .pwa-install-btn .pwa-install-label {
+    display: none;
+  }
+
+  .pwa-install-btn {
+    padding: 0 9px !important;
+    min-width: 40px;
+    height: 40px;
+  }
+
+  .bottom-nav {
+    height: calc(60px + env(safe-area-inset-bottom, 0px));
+    padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .nav-item {
+    min-height: 48px;
+  }
+
+  .home-main {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+    padding: 12px 12px 18px;
+  }
+
+  .home-card {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .home-card .btn-forest-3d,
+  .home-card .btn-ivory-3d,
+  .home-card .btn-champagne-3d {
+    width: 100%;
+    min-height: 48px;
+  }
+
+  .color-choice {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .color-choice-swatch {
+    width: 26px;
+    height: 26px;
+  }
+
+  /* Écran de partie 3D mobile portrait */
+  .game-screen:not([data-table-mode="true"]) {
+    min-height: 100dvh;
+    padding: max(8px, env(safe-area-inset-top, 0px)) 8px calc(18px + env(safe-area-inset-bottom, 0px));
+    gap: 10px;
+  }
+
+  .game-screen:not([data-table-mode="true"]) .game-layout {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .game-screen:not([data-table-mode="true"]) .board-stage {
+    width: 100%;
+    display: flex;
+    justify-content: center;
+  }
+
+  .game-screen:not([data-table-mode="true"]) .board-frame {
+    width: min(100%, calc(100vw - 16px), 55dvh);
+    max-width: 100%;
+    aspect-ratio: 1 / 1;
+    padding: 8px;
+    border-radius: 14px;
+  }
+
+  .game-screen:not([data-table-mode="true"]) .game-sidebar {
+    width: 100%;
+    max-width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .game-screen:not([data-table-mode="true"]) .dice-button {
+    min-height: 48px;
+  }
+
+  .game-screen:not([data-table-mode="true"]) .players-card {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .game-screen:not([data-table-mode="true"]) .players-card-heading {
+    grid-column: 1 / -1;
+  }
+
+  .game-screen:not([data-table-mode="true"]) .player-name {
+    font-size: 0.74rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .game-screen:not([data-table-mode="true"]) .history-list {
+    max-height: 140px;
+    overflow-y: auto;
+  }
+
+  /* Barre supérieure de partie compacte */
+  .game-topbar {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 8px;
+  }
+
+  .mode-label-pill {
+    font-size: 0.74rem;
+    padding: 3px 8px;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+/* Petit Android (<= 380px) */
+@media (max-width: 380px) {
+  .online-join-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .online-join-row .ghost-button {
+    width: 100%;
+    min-height: 44px;
+  }
+  .winner-secondary-actions,
+  .profile-footer-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .profile-badges-grid {
+    gap: 5px;
+  }
+  .profile-badge-icon {
+    width: 24px;
+    height: 24px;
+    font-size: 0.88rem;
+  }
+  .profile-badge-title {
+    font-size: 0.69rem;
+  }
+  .profile-badge-desc {
+    font-size: 0.6rem;
+  }
+  .profile-challenge-card {
+    flex-wrap: wrap;
+  }
+  .challenge-claim-btn {
+    min-height: 36px;
+  }
+}
+
+/* Téléphone paysage (740x360 et similaires) */
+@media (max-height: 540px) and (orientation: landscape) {
+  .shop-armory-card {
+    width: calc(100vw - 16px);
+    max-width: 900px;
+    max-height: calc(100dvh - 12px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    padding: 10px 12px 8px;
+    gap: 8px;
+  }
+
+  .shop-armory-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    flex-direction: row;
+    padding-bottom: 6px;
+    gap: 6px 8px;
+  }
+
+  .shop-header-top {
+    display: contents;
+  }
+
+  .shop-header-title-wrap {
+    order: 1;
+    min-width: 0;
+  }
+
+  .shop-header-title-wrap .modal-kicker {
+    display: none;
+  }
+
+  .shop-header-title-wrap h2 {
+    font-size: 1.02rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .shop-armory-header .shop-header-right {
+    order: 2;
+    width: auto;
+    flex-wrap: nowrap;
+    gap: 5px;
+  }
+
+  .shop-armory-header .shop-count-label {
+    display: none;
+  }
+
+  .shop-armory-header .shop-profile-link {
+    margin-left: 0;
+    min-height: 32px;
+    padding: 0 9px;
+    font-size: 0.72rem;
+  }
+
+  .shop-close-btn-mobile {
+    order: 3;
+    min-width: 34px;
+    min-height: 34px;
+    width: 34px;
+    height: 34px;
+  }
+
+  .shop-armory-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .shop-stage-panel {
+    aspect-ratio: 4 / 3;
+    min-height: 0;
+    max-height: 158px;
+  }
+
+  .shop-armory-item {
+    flex: 0 0 76px;
+    min-width: 76px;
+    width: 76px;
+    padding: 5px 4px;
+  }
+
+  .shop-armory-swatch {
+    width: 44px;
+    height: 44px;
+  }
+
+  .profile-modal-card,
+  .online-lobby-card,
+  .ranking-card,
+  .winner-podium-card,
+  .settings-card,
+  .config-modal-card {
+    max-height: calc(100dvh - 12px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+
+  .game-screen:not([data-table-mode="true"]) {
+    padding: 6px max(10px, env(safe-area-inset-right, 0px)) max(6px, env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
+    gap: 6px;
+  }
+
+  .game-screen:not([data-table-mode="true"]) .game-layout {
+    display: grid;
+    grid-template-columns: minmax(0, auto) minmax(240px, 1fr);
+    align-items: start;
+    gap: 12px;
+    width: 100%;
+  }
+
+  .game-screen:not([data-table-mode="true"]) .board-frame {
+    width: min(calc(100dvh - 64px), 48vw);
+    max-width: 100%;
+    aspect-ratio: 1 / 1;
+    padding: 6px;
+  }
+
+  .game-screen:not([data-table-mode="true"]) .game-sidebar {
+    max-height: calc(100dvh - 64px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    min-width: 0;
+  }
+
+  .game-screen:not([data-table-mode="true"]) .players-card {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .game-screen:not([data-table-mode="true"]) .players-card-heading {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Tablette portrait (768x1024) */
+@media (min-width: 601px) and (max-width: 1023px) and (min-height: 541px) and (orientation: portrait) {
+  .game-screen:not([data-table-mode="true"]) .game-layout {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .game-screen:not([data-table-mode="true"]) .board-frame {
+    width: min(86vw, 58dvh);
+    max-width: 620px;
+    aspect-ratio: 1 / 1;
+  }
+
+  .game-screen:not([data-table-mode="true"]) .game-sidebar {
+    width: min(86vw, 680px);
+    max-width: 100%;
+  }
+}
+
+/* Mode Table : sécurité overflow sur toutes largeurs */
+#gameScreen[data-table-mode="true"] .table-dock,
+#gameScreen[data-table-mode="true"] .table-dock-info,
+#gameScreen[data-table-mode="true"] .table-dock-meta {
+  min-width: 0;
+  max-width: 100%;
+}
+
+#gameScreen[data-table-mode="true"] .table-dock-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
