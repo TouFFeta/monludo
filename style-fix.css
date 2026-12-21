@@ -2394,12 +2394,33 @@ body {
 
 /* Modale Profil (#profileModal) */
 .profile-modal-card {
-  width: min(100%, 480px);
+  width: min(94vw, 500px);
+  max-width: 500px;
   max-height: min(92dvh, 760px);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 14px;
+  scrollbar-width: thin;
+  scrollbar-color: #C8BCA8 #F7F4EE;
+}
+
+.profile-modal-card::-webkit-scrollbar {
+  width: 6px;
+}
+
+.profile-modal-card::-webkit-scrollbar-track {
+  background: #F7F4EE;
+  border-radius: 999px;
+}
+
+.profile-modal-card::-webkit-scrollbar-thumb {
+  background: #C8BCA8;
+  border-radius: 999px;
+}
+
+.profile-modal-card::-webkit-scrollbar-thumb:hover {
+  background: #B3A48C;
 }
 
 .profile-modal-header {
@@ -3331,6 +3352,14 @@ body {
 
 .global-lb-toolbar .room-list-status {
   margin: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.global-lb-toolbar .profile-compact-btn {
+  flex: 0 0 auto;
+  width: auto;
+  white-space: nowrap;
 }
 
 .global-podium {
@@ -6051,6 +6080,8 @@ body {
   right: 0;
   bottom: 0;
   height: 3px;
+  border-radius: 0 0 12px 12px;
+  overflow: hidden;
   background: rgba(42, 30, 18, 0.08);
   opacity: 0;
   pointer-events: none;
@@ -6372,5 +6403,619 @@ body {
   }
 }
 
+/* ============================================================
+   ÉTAPE 5 — PIÈCES, CADEAU QUOTIDIEN, DÉFIS, EMOTES, LIVE & SAISON
+   (Zéro glassmorphism / zéro backdrop-filter)
+   ============================================================ */
 
+.home-meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
 
+.home-meta-strip:empty {
+  display: none;
+}
+
+.home-online-pill,
+.home-season-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1.25;
+  border: 1px solid #DDD4C4;
+  background: #FAF6EE;
+  color: #3A2E22;
+}
+
+.home-online-pill[hidden],
+.home-season-badge[hidden] {
+  display: none !important;
+}
+
+.home-online-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #2E8E49;
+  box-shadow: 0 0 0 3px rgba(46, 142, 73, 0.16);
+  flex-shrink: 0;
+}
+
+.home-season-badge {
+  background: #F4EFE4;
+  border-color: #D7CBB6;
+  color: #5C4B38;
+}
+
+body[data-season="default"] .snowfall,
+body[data-season="spring"] .snowfall,
+body[data-season="summer"] .snowfall {
+  display: none !important;
+}
+
+.coins-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #FFF6DC;
+  border: 1px solid #DFBE6A;
+  color: #7D520A;
+  font-size: 0.76rem;
+  font-weight: 800;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.shop-gift-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #D4A94A;
+  background: #FCECC3;
+  color: #6B4408;
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+
+.shop-gift-pill:hover:not(:disabled) {
+  background: #F9E1A3;
+  transform: translateY(-1px);
+}
+
+.shop-gift-pill:disabled,
+.shop-gift-pill.is-claimed {
+  background: #EFEAE0;
+  border-color: #D8CFC0;
+  color: #756858;
+  cursor: default;
+  transform: none;
+}
+
+.shop-armory-price {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: #FFF9E6;
+  border: 1px solid #D9B45A;
+  color: #6E4909;
+  font-size: 0.65rem;
+  font-weight: 800;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.profile-gift-card {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #FFF9EB;
+  border: 1px solid #E5C87B;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: nowrap;
+}
+
+.profile-gift-copy {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.profile-gift-copy strong {
+  font-size: 0.84rem;
+  color: #2A2018;
+}
+
+.profile-gift-copy small {
+  font-size: 0.72rem;
+  color: #75634D;
+  font-weight: 600;
+}
+
+.profile-gift-btn {
+  flex: 0 0 auto;
+  width: auto !important;
+  min-height: 0;
+  padding: 10px 16px !important;
+  font-size: 0.78rem !important;
+  white-space: nowrap;
+}
+
+.profile-gift-btn:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
+@media (max-width: 380px) {
+  .profile-gift-card {
+    flex-wrap: wrap;
+  }
+
+  .profile-gift-btn {
+    width: 100% !important;
+  }
+}
+
+.profile-challenges-section {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 14px;
+  background: #F7F4EE;
+  border: 1px solid var(--border-subtle, #DDD4C4);
+}
+
+.profile-challenges-list {
+  display: grid;
+  gap: 8px;
+}
+
+.profile-challenge-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  background: #FFFDF9;
+  border: 1px solid #E3DAC8;
+}
+
+.profile-challenge-card.is-complete {
+  border-color: #B4D8BE;
+  background: #F6FBF7;
+}
+
+.profile-challenge-card.is-claimed {
+  opacity: 0.72;
+  background: #F3EFE7;
+}
+
+.challenge-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.challenge-top-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.challenge-title {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #2A2018;
+}
+
+.challenge-progress-label {
+  font-size: 0.71rem;
+  font-weight: 800;
+  color: #6C5F4F;
+  font-variant-numeric: tabular-nums;
+}
+
+.challenge-progress-track {
+  height: 6px;
+  width: 100%;
+  border-radius: 999px;
+  background: #E8E0D2;
+  overflow: hidden;
+}
+
+.challenge-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #2E8E49;
+  transition: width 220ms ease;
+}
+
+.challenge-claim-btn {
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid #24783B;
+  background: #2E8E49;
+  color: #FFFFFF;
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+
+.challenge-claim-btn:hover:not(:disabled) {
+  background: #25793D;
+  transform: translateY(-1px);
+}
+
+.challenge-claim-btn:disabled {
+  background: #E9E2D4;
+  border-color: #D7CEBE;
+  color: #796B5A;
+  cursor: default;
+  transform: none;
+}
+
+.winner-coins-note {
+  margin: 10px 0 0;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: #FFF6DC;
+  border: 1px solid #DFBE6A;
+  color: #7A4F09;
+  font-size: 0.82rem;
+  font-weight: 800;
+  text-align: center;
+}
+
+.winner-coins-note[hidden] {
+  display: none !important;
+}
+
+.online-emote-bar {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  padding: 7px;
+  border-radius: 14px;
+  background: #FFFDF9;
+  border: 1px solid var(--border-subtle, #DDD4C4);
+  box-shadow: 0 3px 0 rgba(58, 42, 24, 0.06);
+}
+
+.online-emote-bar[hidden] {
+  display: none !important;
+}
+
+.emote-btn {
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid #E2D9C9;
+  background: #F7F3EA;
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 120ms ease, background-color 120ms ease, border-color 120ms ease;
+}
+
+.emote-btn:hover:not(:disabled) {
+  background: #FFF8E7;
+  border-color: #D5BA7C;
+  transform: translateY(-1px);
+}
+
+.emote-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.emote-btn:disabled,
+.online-emote-bar.is-cooldown .emote-btn {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.player-row {
+  overflow: visible;
+}
+
+.player-emote-bubble {
+  position: absolute;
+  top: -14px;
+  right: 10px;
+  z-index: 25;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #FFFDF8;
+  border: 1.5px solid #D9B760;
+  box-shadow: 0 6px 14px rgba(34, 24, 14, 0.16);
+  font-size: 1.05rem;
+  line-height: 1.2;
+  pointer-events: none;
+  animation: emoteBubblePop 200ms ease-out;
+}
+
+.player-row.is-emote-bounce {
+  animation: emoteRowBounce 360ms ease-out;
+}
+
+.board-frame {
+  position: relative;
+}
+
+.board-emote-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 30;
+}
+
+.board-emote-bubble {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #FFFDF8;
+  border: 1.5px solid #D9B760;
+  box-shadow: 0 8px 18px rgba(34, 24, 14, 0.22);
+  color: #2A2018;
+  font-size: 0.92rem;
+  font-weight: 800;
+  animation: emoteBubblePop 220ms ease-out;
+}
+
+.board-emote-bubble.pos-red    { top: 10px; left: 10px; }
+.board-emote-bubble.pos-green  { top: 10px; right: 10px; }
+.board-emote-bubble.pos-blue   { bottom: 10px; right: 10px; }
+.board-emote-bubble.pos-yellow { bottom: 10px; left: 10px; }
+
+@keyframes emoteBubblePop {
+  from { opacity: 0; transform: translateY(6px) scale(0.82); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes emoteRowBounce {
+  0%   { transform: translateY(0); }
+  35%  { transform: translateY(-4px); }
+  100% { transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .badge-toast,
+  .player-emote-bubble,
+  .board-emote-bubble,
+  .player-row.is-emote-bounce,
+  .challenge-progress-fill,
+  .emote-btn,
+  .shop-gift-pill,
+  .challenge-claim-btn {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ============================================================
+   ÉTAPE 6 — MODE SPECTATEUR & SÉRIE BEST-OF-3 (Ivoire Studio V2)
+   ============================================================ */
+
+.spectator-badge,
+.spectator-count-pill,
+.online-spectators-chip,
+.series-status-pill,
+.table-series-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+  border: 1px solid #ECE7DC;
+  background: #FFFFFF;
+  color: #4D4338;
+}
+
+.spectator-badge {
+  background: #FFF3EF;
+  border-color: #F4C3BB;
+  color: #C43A2C;
+}
+
+.spectator-count-pill,
+.online-spectators-chip {
+  background: #F7F4EE;
+  color: #5E5346;
+}
+
+.series-status-pill,
+.table-series-pill {
+  background: #FFF8E6;
+  border-color: #F0D496;
+  color: #7A5610;
+}
+
+.table-series-pill {
+  padding: 3px 8px;
+  font-size: 0.68rem;
+  margin-left: 4px;
+}
+
+.series-dot-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 4px;
+}
+
+.series-score-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(28, 24, 20, 0.28);
+  background: transparent;
+  display: inline-block;
+}
+
+.series-score-dot.filled.red { background: #E53935; border-color: #B71C1C; }
+.series-score-dot.filled.green { background: #2E9B4B; border-color: #1F7035; }
+.series-score-dot.filled.blue { background: #2979FF; border-color: #1553B8; }
+.series-score-dot.filled.yellow { background: #F0AE33; border-color: #B87B0E; }
+
+.online-players-header-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.series-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 10px 0 12px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  border: 1px solid #ECE7DC;
+  background: #F7F4EE;
+  cursor: pointer;
+}
+
+.series-toggle-row.is-disabled {
+  opacity: 0.72;
+  cursor: default;
+}
+
+.series-toggle-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.series-toggle-copy strong {
+  font-size: 0.88rem;
+  color: #1F1B16;
+  font-weight: 800;
+}
+
+.series-toggle-copy small {
+  font-size: 0.76rem;
+  color: #6B6054;
+}
+
+.series-toggle-input {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  accent-color: #EA503F;
+  cursor: inherit;
+}
+
+.winner-series-banner {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 10px auto 2px;
+  padding: 8px 14px;
+  border-radius: 14px;
+  border: 1px solid #F0D496;
+  background: #FFF8E6;
+  color: #6C4B0C;
+  font-size: 0.84rem;
+  font-weight: 800;
+}
+
+.winner-series-banner.is-champion {
+  border-color: #F0AE33;
+  background: #FFF3D1;
+  color: #5C3D00;
+}
+
+.winner-series-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #FFFFFF;
+  border: 1px solid #ECE7DC;
+  font-size: 0.76rem;
+  color: #2B251E;
+}
+
+body.is-spectator-mode .turn-action-row #diceButton {
+  opacity: 0.62;
+  cursor: not-allowed;
+}
+
+@media (max-width: 480px) {
+  .online-invite-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .spectator-badge,
+  .spectator-count-pill,
+  .series-status-pill {
+    padding: 4px 8px;
+    font-size: 0.7rem;
+  }
+}
+
+.home-seo-desc {
+  margin: 2px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid #ECE7DC;
+  font-size: 0.74rem;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--text-secondary, #6B655B);
+  text-align: center;
+}
+
+@media (max-height: 440px) and (orientation: landscape) {
+  .home-seo-desc {
+    padding-top: 6px;
+    font-size: 0.68rem;
+    line-height: 1.3;
+  }
+}

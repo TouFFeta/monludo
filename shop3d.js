@@ -653,6 +653,26 @@ function createShop3DViewer() {
     }
   }
 
+  function onContextLost(event) {
+    event.preventDefault();
+    isMounted = false;
+    window.cancelAnimationFrame(frameId);
+    window.clearTimeout(frameId);
+    const fallback = document.getElementById("shop3DFallback");
+    if (fallback) fallback.hidden = false;
+  }
+
+  function onContextRestored() {
+    if (!renderer || !container) return;
+    isMounted = true;
+    const fallback = document.getElementById("shop3DFallback");
+    if (fallback) fallback.hidden = true;
+    handleResize();
+    rebuildShowcase();
+    lastFrameTime = 0;
+    tick();
+  }
+
   function mount(targetEl, options = {}) {
     if (!targetEl) return false;
     if (isMounted && container === targetEl) {
@@ -697,6 +717,8 @@ function createShop3DViewer() {
     renderer.domElement.className = "shop-3d-canvas";
     renderer.domElement.style.touchAction = "pan-y";
     renderer.domElement.setAttribute("aria-label", "Aperçu 3D interactif du pion — glisser pour pivoter");
+    renderer.domElement.addEventListener("webglcontextlost", onContextLost, false);
+    renderer.domElement.addEventListener("webglcontextrestored", onContextRestored, false);
 
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
@@ -995,6 +1017,8 @@ function createShop3DViewer() {
       renderer.domElement.removeEventListener("pointermove", onPointerMove);
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
       renderer.domElement.removeEventListener("pointercancel", onPointerUp);
+      renderer.domElement.removeEventListener("webglcontextlost", onContextLost, false);
+      renderer.domElement.removeEventListener("webglcontextrestored", onContextRestored, false);
     }
 
     ringEffects.forEach(fx => {
@@ -1036,6 +1060,9 @@ function createShop3DViewer() {
     }
     if (renderer) {
       renderer.dispose();
+      try {
+        if (typeof renderer.forceContextLoss === "function") renderer.forceContextLoss();
+      } catch (_) {}
       if (renderer.domElement && renderer.domElement.parentElement) {
         renderer.domElement.parentElement.removeChild(renderer.domElement);
       }

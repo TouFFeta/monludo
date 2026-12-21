@@ -24,7 +24,7 @@ const { Server } = require("socket.io");
 const { creerGestionnaireDeRooms } = require("./roomManager");
 const { sanitizeSkinSelection } = require("./shared/skins.js");
 const Game = require("./shared/game.js");
-const { PLAYER_ORDER } = require("./shared/constants.js");
+const { PLAYER_ORDER, GAME_EMOTES } = require("./shared/constants.js");
 const db = require("./db");
 const {
     createLeaderboardStore,
@@ -110,10 +110,12 @@ app.put("/api/profile", async (req, res) => {
     if (!playerId) {
         return res.status(401).json({ ok: false, error: "INVALID_PLAYER_TOKEN" });
     }
-    const rateKey = playerId || req.ip || "unknown";
-    const rateCheck = profilePutLimiter.check(rateKey);
-    if (!rateCheck.ok) {
-        res.setHeader("Retry-After", String(Math.ceil(rateCheck.retryAfterMs / 1000)));
+    const clientIp = req.ip || (req.socket && req.socket.remoteAddress) || "unknown";
+    const tokenRateCheck = profilePutLimiter.check(playerId);
+    const ipRateCheck = profilePutIpLimiter.check(clientIp);
+    if (!tokenRateCheck.ok || !ipRateCheck.ok) {
+        const retryAfterMs = Math.max(tokenRateCheck.retryAfterMs || 0, ipRateCheck.retryAfterMs || 0);
+        res.setHeader("Retry-After", String(Math.ceil(retryAfterMs / 1000)));
         return res.status(429).json({ ok: false, error: "RATE_LIMITED" });
     }
     const body = req.body || {};
@@ -134,10 +136,35 @@ app.put("/api/profile", async (req, res) => {
     }
 });
 
-app.get("/online-test.html", (_req, res) => res.status(404).end());
-app.use("/assets", express.static(path.join(__dirname, "public", "assets")));
-app.use("/vendor", express.static(path.join(__dirname, "public", "vendor")));
-app.use(express.static(__dirname));
+// Liste blanche stricte : seuls les fichiers frontend publics sont servis (jamais server.js, db.js, package.json, tests ni JSON locaux).
+const PUBLIC_ROOT_FILES = new Map([
+    ["/", "index.html"],
+    ["/index.html", "index.html"],
+    ["/style.css", "style.css"],
+    ["/style-fix.css", "style-fix.css"],
+    ["/script.js", "script.js"],
+    ["/audio.js", "audio.js"],
+    ["/board3d.js", "board3d.js"],
+    ["/shop3d.js", "shop3d.js"],
+    ["/skins3d.js", "skins3d.js"],
+    ["/manifest.json", "manifest.json"],
+    ["/sw.js", "sw.js"]
+]);
+for (const [routePath, fileName] of PUBLIC_ROOT_FILES.entries()) {
+    app.get(routePath, (_req, res) => res.sendFile(path.join(__dirname, fileName)));
+}
+app.get("/robots.txt", (_req, res) => {
+    res.type("text/plain; charset=utf-8").sendFile(path.join(__dirname, "robots.txt"));
+});
+app.get("/sitemap.xml", (_req, res) => {
+    res.type("application/xml; charset=utf-8").sendFile(path.join(__dirname, "sitemap.xml"));
+});
+app.get("/google7c00c64de858e8a5.html", (_req, res) => {
+    res.type("text/html; charset=utf-8").sendFile(path.join(__dirname, "google7c00c64de858e8a5.html"));
+});
+app.use("/assets", express.static(path.join(__dirname, "public", "assets"), { dotfiles: "ignore", index: false }));
+app.use("/vendor", express.static(path.join(__dirname, "public", "vendor"), { dotfiles: "ignore", index: false }));
+app.use("/shared", express.static(path.join(__dirname, "shared"), { dotfiles: "ignore", index: false }));
 const httpServer = http.createServer(app);
 
 /* CORS ouvert pour l'instant : le site (GitHub Pages) et le
@@ -152,6 +179,9 @@ const roomLocks = new Map();
 const chatMessageTimestamps = new WeakMap();
 const CHAT_COOLDOWN_MS = 800;
 const CHAT_MAX_LENGTH = 180;
+const EMOTE_COOLDOWN_MS = 1500;
+const ALLOWED_EMOTE_IDS = new Set((Array.isArray(GAME_EMOTES) ? GAME_EMOTES : []).map(e => e.id));
+const ONLINE_COUNT_THROTTLE_MS = 5000;
 const TURN_DURATION_MS = 30 * 1000;
 const MAX_RANKED_TIMEOUTS = 3;
 const ROOM_CREATE_COOLDOWN_MS = 2000;
@@ -191,16 +221,112 @@ function createRateLimiter({ windowMs, max }) {
 }
 
 const profilePutLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 10 });
+const profilePutIpLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 10 });
 const roomCreateLimiter = createRateLimiter({ windowMs: ROOM_CREATE_COOLDOWN_MS, max: 1 });
 const rankedQueueLimiter = createRateLimiter({ windowMs: RANKED_QUEUE_COOLDOWN_MS, max: 1 });
 const chatRateLimiter = createRateLimiter({ windowMs: CHAT_COOLDOWN_MS, max: 1 });
+const emoteRateLimiter = createRateLimiter({ windowMs: EMOTE_COOLDOWN_MS, max: 1 });
 
 function checkChatRateLimit(rateKey, now = Date.now()) {
     return chatRateLimiter.check(rateKey, now);
 }
 
+let lastOnlineCountBroadcastAt = 0;
+let onlineCountThrottleTimer = null;
+
+function getConnectedPlayersCount() {
+    if (io && io.engine && Number.isFinite(io.engine.clientsCount)) {
+        return Math.max(0, io.engine.clientsCount);
+    }
+    if (io && io.sockets && io.sockets.sockets) {
+        return io.sockets.sockets.size;
+    }
+    return 0;
+}
+
+function scheduleOnlineCountBroadcast(now = Date.now()) {
+    if (!io) return;
+    const elapsed = now - lastOnlineCountBroadcastAt;
+    if (elapsed >= ONLINE_COUNT_THROTTLE_MS) {
+        if (onlineCountThrottleTimer) {
+            clearTimeout(onlineCountThrottleTimer);
+            onlineCountThrottleTimer = null;
+        }
+        lastOnlineCountBroadcastAt = now;
+        io.emit("ONLINE_COUNT", { count: getConnectedPlayersCount() });
+        return;
+    }
+    if (!onlineCountThrottleTimer) {
+        const waitMs = Math.max(50, ONLINE_COUNT_THROTTLE_MS - elapsed);
+        onlineCountThrottleTimer = setTimeout(() => {
+            onlineCountThrottleTimer = null;
+            lastOnlineCountBroadcastAt = Date.now();
+            io.emit("ONLINE_COUNT", { count: getConnectedPlayersCount() });
+        }, waitMs);
+        if (typeof onlineCountThrottleTimer.unref === "function") {
+            onlineCountThrottleTimer.unref();
+        }
+    }
+}
+
+function handleGameEmoteRequest({
+    gestionnaireRooms: gm = gestionnaireRooms,
+    roomId,
+    clientId,
+    emoteId,
+    socket = null,
+    rateLimiter = emoteRateLimiter,
+    now = Date.now(),
+    emitRoom = null
+}) {
+    if (!roomId || !clientId || typeof emoteId !== "string") {
+        return { ok: false, error: "MISSING_FIELDS" };
+    }
+    if (!isValidRoomCode(roomId) || !isValidClientId(clientId)) {
+        return { ok: false, error: "INVALID_INPUT" };
+    }
+    const cleanEmoteId = emoteId.trim().toLowerCase();
+    if (!ALLOWED_EMOTE_IDS.has(cleanEmoteId)) {
+        return { ok: false, error: "INVALID_EMOTE" };
+    }
+    const room = gm.getRoom(roomId);
+    if (!room) return { ok: false, error: "ROOM_NOT_FOUND" };
+    if (isSpectatorClient(room, clientId, socket)) {
+        return { ok: false, error: "SPECTATOR_NOT_ALLOWED" };
+    }
+    const player = getPlayerInRoom(room, clientId);
+    if (!player) return { ok: false, error: "PLAYER_NOT_IN_ROOM" };
+    if (!verifySocketSession({ room, clientId, player, socket })) {
+        return { ok: false, error: "UNAUTHORIZED" };
+    }
+    if (!player.connected) return { ok: false, error: "PLAYER_DISCONNECTED" };
+    if (room.status !== "playing") return { ok: false, error: "GAME_NOT_STARTED" };
+
+    const rateKey = room.roomId + ":" + clientId;
+    const rateCheck = rateLimiter.check(rateKey, now);
+    if (!rateCheck.ok) {
+        return { ok: false, error: "EMOTE_RATE_LIMITED", retryAfterMs: rateCheck.retryAfterMs };
+    }
+
+    const payload = {
+        roomId: room.roomId,
+        senderColor: player.color,
+        senderName: String(player.name || "Joueur").slice(0, 20),
+        emoteId: cleanEmoteId,
+        timestamp: new Date(now).toISOString()
+    };
+    if (typeof emitRoom === "function") {
+        emitRoom(room.roomId, "GAME_EMOTE", payload);
+    }
+    return { ok: true, emote: payload };
+}
+
 function isValidRoomCode(roomId) {
     return typeof roomId === "string" && /^[A-Za-z0-9_-]{3,40}$/.test(roomId.trim());
+}
+
+function isValidClientId(clientId) {
+    return typeof clientId === "string" && clientId.trim().length > 0 && clientId.length <= 80;
 }
 
 function isValidColor(color) {
@@ -212,7 +338,9 @@ function isValidPawnIndex(index) {
 }
 
 function isValidCountry(country) {
-    return typeof country === "string" && /^[A-Za-z]{2}$/.test(country.trim());
+    if (typeof country !== "string") return false;
+    const normalized = country.trim().toUpperCase();
+    return normalized === "OTHER" || /^[A-Z]{2}$/.test(normalized);
 }
 
 function getCreatorSecretCode() {
@@ -317,11 +445,26 @@ function getActivePlayerOrder(state) {
 }
 
 function sanitizeRoomForBroadcast(room) {
+    const spectatorCount = Array.isArray(room.spectators)
+        ? room.spectators.filter(s => s && s.connected).length
+        : 0;
+    const seriesSnapshot = (room.series && room.series.enabled)
+        ? {
+            enabled: true,
+            bestOf: room.series.bestOf || 3,
+            targetWins: room.series.targetWins || 2,
+            round: room.series.round || 1,
+            wins: Object.assign({}, room.series.wins || {}),
+            winnerColor: room.series.winnerColor || null
+        }
+        : null;
     const view = {
         roomId: room.roomId,
         status: room.status,
         isRanked: Boolean(room.isRanked),
         rankedMatchId: room.isRanked ? room.rankedMatchId : null,
+        spectatorCount,
+        series: seriesSnapshot,
         turnDeadlineAt: room.status === "playing" && room.turnDeadlineAt ? room.turnDeadlineAt : null,
         turnDurationMs: room.status === "playing" ? (room.turnDurationMs || TURN_DURATION_MS) : null,
         players: room.players.map(p => {
@@ -358,6 +501,7 @@ function sanitizeSelfPlayer(player, { includeToken = false } = {}) {
         clientId: player.clientId,
         color: player.color,
         name: player.name,
+        role: "player",
         connected: player.connected,
         isCreator: Boolean(player.isCreator)
     };
@@ -367,12 +511,33 @@ function sanitizeSelfPlayer(player, { includeToken = false } = {}) {
     return view;
 }
 
+function sanitizeSelfSpectator(spectator, { includeToken = false } = {}) {
+    if (!spectator) return null;
+    const view = {
+        clientId: spectator.clientId,
+        name: spectator.name || "Spectateur",
+        role: "spectator",
+        connected: Boolean(spectator.connected)
+    };
+    if (includeToken && spectator.playerToken) {
+        view.playerToken = spectator.playerToken;
+    }
+    return view;
+}
+
+function isSpectatorClient(room, clientId, socket = null) {
+    if (socket && socket.data && socket.data.role === "spectator") return true;
+    if (!room || !clientId || !Array.isArray(room.spectators)) return false;
+    return room.spectators.some(s => s.clientId === clientId);
+}
+
 function verifySocketSession({ room, clientId, player, socket }) {
     if (!socket) return true;
     if (typeof socket.id !== "string" || !socket.id) return false;
     if (!socket.data || socket.data.roomId !== room.roomId || socket.data.clientId !== clientId) {
         return false;
     }
+    if (socket.data.role === "spectator") return false;
     if (!player || player.socketId !== socket.id) return false;
     return true;
 }
@@ -622,8 +787,6 @@ function handleTurnTimeout({
 function expirerRoomsAttente() {
     const expiredRoomIds = gestionnaireRooms.expireWaitingRooms();
     expiredRoomIds.forEach(roomId => {
-        const room = gestionnaireRooms.getRoom(roomId);
-        if (room) clearTurnTimer(room);
         io.to(roomId).emit("ROOM_EXPIRED", { roomId: roomId });
         io.in(roomId).socketsLeave(roomId);
         roomLocks.delete(roomId);
@@ -888,6 +1051,9 @@ function handleGameRollRequest({
 }) {
     const room = gestionnaireRooms.getRoom(roomId);
     if (!room) return { ok: false, error: "ROOM_NOT_FOUND" };
+    if (isSpectatorClient(room, clientId, socket)) {
+        return { ok: false, error: "SPECTATOR_NOT_ALLOWED" };
+    }
 
     const player = getPlayerInRoom(room, clientId);
     if (!player) return { ok: false, error: "PLAYER_NOT_IN_ROOM" };
@@ -985,6 +1151,9 @@ function handleGameMoveRequest({
 }) {
     const room = gestionnaireRooms.getRoom(roomId);
     if (!room) return { ok: false, error: "ROOM_NOT_FOUND" };
+    if (isSpectatorClient(room, clientId, socket)) {
+        return { ok: false, error: "SPECTATOR_NOT_ALLOWED" };
+    }
 
     const player = getPlayerInRoom(room, clientId);
     if (!player) return { ok: false, error: "PLAYER_NOT_IN_ROOM" };
@@ -1048,6 +1217,13 @@ function handleGameMoveRequest({
                 scheduleTimer
             });
 
+        let seriesSnapshot = null;
+        if (result.state && result.state.winner && room.series && room.series.enabled && typeof gestionnaireRooms.recordSeriesWin === "function") {
+            seriesSnapshot = gestionnaireRooms.recordSeriesWin(room, result.state.winner);
+        } else if (room.series && room.series.enabled && typeof gestionnaireRooms.getSeriesSnapshot === "function") {
+            seriesSnapshot = gestionnaireRooms.getSeriesSnapshot(room);
+        }
+
         const payload = {
             roomId: room.roomId,
             state: result.state,
@@ -1057,11 +1233,19 @@ function handleGameMoveRequest({
             targetPosition: targetPosition,
             turnDeadlineAt,
             turnDurationMs: room.turnDurationMs || TURN_DURATION_MS,
+            series: seriesSnapshot,
             isAuto: Boolean(isAuto)
         };
 
         if (typeof emitRoom === "function") {
             emitRoom(room.roomId, "GAME_MOVE_RESULT", payload);
+            if (seriesSnapshot && seriesSnapshot.winnerColor) {
+                emitRoom(room.roomId, "SERIES_FINISHED", {
+                    roomId: room.roomId,
+                    winnerColor: seriesSnapshot.winnerColor,
+                    series: seriesSnapshot
+                });
+            }
         }
 
         if (room.isRanked && result.state && result.state.winner) {
@@ -1082,7 +1266,8 @@ function handleGameMoveRequest({
             tokenIndex: tokenIndex,
             targetPosition: targetPosition,
             turnDeadlineAt,
-            turnDurationMs: room.turnDurationMs || TURN_DURATION_MS
+            turnDurationMs: room.turnDurationMs || TURN_DURATION_MS,
+            series: seriesSnapshot
         };
     } catch (error) {
         return { ok: false, error: "INVALID_GAME_STATE", details: error.message };
@@ -1164,6 +1349,9 @@ function handleGameStartRequest({
     if (!roomId || !clientId) return { ok: false, error: "MISSING_FIELDS" };
     const room = gestionnaireRooms.getRoom(roomId);
     if (!room) return { ok: false, error: "ROOM_NOT_FOUND" };
+    if (isSpectatorClient(room, clientId, socket)) {
+        return { ok: false, error: "SPECTATOR_NOT_ALLOWED" };
+    }
 
     const player = getPlayerInRoom(room, clientId);
     if (!player) return { ok: false, error: "NOT_ROOM_HOST" };
@@ -1237,7 +1425,7 @@ function handleRoomLeaveRequest({
     const resultat = gestionnaireRooms.leaveRoom(roomId, clientId);
     if (!resultat.ok) return resultat;
 
-    if (resultat.room.players.length === 0 || resultat.room.status !== "playing") {
+    if (resultat.room.players.length < 2 || resultat.room.status !== "playing") {
         clearTurnTimer(resultat.room);
     }
 
@@ -1261,6 +1449,9 @@ function handleGameRematchRequest({
     if (!roomId || !clientId) return { ok: false, error: "MISSING_FIELDS" };
     const room = gestionnaireRooms.getRoom(roomId);
     if (!room) return { ok: false, error: "ROOM_NOT_FOUND" };
+    if (isSpectatorClient(room, clientId, socket)) {
+        return { ok: false, error: "SPECTATOR_NOT_ALLOWED" };
+    }
 
     const player = getPlayerInRoom(room, clientId);
     if (!player) return { ok: false, error: "PLAYER_NOT_IN_ROOM" };
@@ -1325,17 +1516,21 @@ function handleRoomReconnect({
     const resultat = gestionnaireRooms.reconnectPlayer(roomId, clientId, socketId, playerToken, skin, verifiedCreator);
     if (!resultat.ok) return { ok: false, error: resultat.error };
 
-    const { room, player } = resultat;
-    if (room.isRanked) {
+    const { room, player, spectator, role } = resultat;
+    const isSpec = role === "spectator" && Boolean(spectator);
+    if (!isSpec && room.isRanked) {
         clearRankedForfeitTimer(room.roomId, clientId);
     }
     const vue = sanitizeRoomForBroadcast(room);
     const resyncPayload = {
         roomId: room.roomId,
         status: room.status,
+        role: isSpec ? "spectator" : "player",
         room: vue,
-        you: sanitizeSelfPlayer(player),
+        you: isSpec ? sanitizeSelfSpectator(spectator) : sanitizeSelfPlayer(player),
         state: room.gameState,
+        series: vue.series,
+        spectatorCount: vue.spectatorCount,
         turnDeadlineAt: room.status === "playing" ? (room.turnDeadlineAt || null) : null,
         turnDurationMs: room.status === "playing" ? (room.turnDurationMs || TURN_DURATION_MS) : null,
         currentPlayerIndex: room.gameState ? room.gameState.currentPlayerIndex : null,
@@ -1348,15 +1543,23 @@ function handleRoomReconnect({
     }
 
     if (typeof emitRoom === "function") {
-        emitRoom(room.roomId, "PLAYER_RECONNECTED", {
-            roomId: room.roomId,
-            player: {
-                color: player.color,
-                name: player.name,
-                connected: true
-            },
-            room: vue
-        });
+        if (isSpec) {
+            emitRoom(room.roomId, "SPECTATOR_COUNT_UPDATE", {
+                roomId: room.roomId,
+                spectatorCount: vue.spectatorCount,
+                room: vue
+            });
+        } else {
+            emitRoom(room.roomId, "PLAYER_RECONNECTED", {
+                roomId: room.roomId,
+                player: {
+                    color: player.color,
+                    name: player.name,
+                    connected: true
+                },
+                room: vue
+            });
+        }
     }
 
     return { ok: true, ...resyncPayload };
@@ -1368,12 +1571,16 @@ function versVueClientPartie(room) {
         room: vue,
         state: room.gameState,
         players: vue.players,
+        series: vue.series,
+        spectatorCount: vue.spectatorCount,
         turnDeadlineAt: room.turnDeadlineAt || null,
         turnDurationMs: room.turnDurationMs || TURN_DURATION_MS
     };
 }
 
 io.on("connection", (socket) => {
+    socket.emit("ONLINE_COUNT", { count: getConnectedPlayersCount() });
+    scheduleOnlineCountBroadcast();
 
     socket.on("CREATOR_VERIFY", (payload, callback) => {
         const rateKey = (socket.handshake && socket.handshake.address) || socket.id;
@@ -1504,16 +1711,48 @@ io.on("connection", (socket) => {
         // Ignore tout isCreator brut envoyé par le client : seul creatorProof signé fait foi
         const verifiedCreator = verifyCreatorProof(payload && payload.creatorProof);
         const skin = sanitizeSkinSelection(payload && payload.skinId, payload && payload.skinFlag, { isCreator: verifiedCreator });
-        const resultat = gestionnaireRooms.createRoom(clientId, name, skin, verifiedCreator);
+        const seriesEnabled = Boolean(payload && (payload.seriesEnabled === true || payload.seriesBestOf === 3));
+        const resultat = gestionnaireRooms.createRoom(clientId, name, skin, verifiedCreator, { seriesEnabled });
         gestionnaireRooms.attacherSocket(resultat.room.roomId, clientId, socket.id);
 
         socket.join(resultat.room.roomId);
         socket.data.roomId   = resultat.room.roomId;
         socket.data.clientId = clientId;
+        socket.data.role     = "player";
 
         const vue = sanitizeRoomForBroadcast(resultat.room);
         callback({ ok: true, room: vue, you: sanitizeSelfPlayer(resultat.player, { includeToken: true }) });
         io.to(resultat.room.roomId).emit("ROOM_CREATED", vue);
+    });
+
+    socket.on("ROOM_SET_SERIES", (payload, callback) => {
+        const { roomId, clientId, enabled } = payload || {};
+        if (!isValidRoomCode(roomId) || !isValidClientId(clientId)) {
+            if (callback) callback({ ok: false, error: "INVALID_INPUT" });
+            return;
+        }
+        const room = gestionnaireRooms.getRoom(roomId);
+        if (!room) {
+            if (callback) callback({ ok: false, error: "ROOM_NOT_FOUND" });
+            return;
+        }
+        if (isSpectatorClient(room, clientId, socket)) {
+            if (callback) callback({ ok: false, error: "SPECTATOR_NOT_ALLOWED" });
+            return;
+        }
+        const player = getPlayerInRoom(room, clientId);
+        if (!player || !verifySocketSession({ room, clientId, player, socket })) {
+            if (callback) callback({ ok: false, error: "UNAUTHORIZED" });
+            return;
+        }
+        const resultat = gestionnaireRooms.setSeriesConfig(roomId, clientId, Boolean(enabled));
+        if (!resultat.ok) {
+            if (callback) callback(resultat);
+            return;
+        }
+        const vue = sanitizeRoomForBroadcast(resultat.room);
+        io.to(roomId).emit("ROOM_UPDATED", vue);
+        if (callback) callback({ ok: true, room: vue, series: vue.series });
     });
 
     socket.on("ROOM_LIST", (_payload, callback) => {
@@ -1523,23 +1762,65 @@ io.on("connection", (socket) => {
 
     socket.on("ROOM_JOIN", (payload, callback) => {
         expirerRoomsAttente();
-        const { roomId, clientId, name, playerToken } = payload || {};
+        const { roomId, clientId, name, playerToken, watch, allowSpectator } = payload || {};
         if (!roomId || !clientId) return callback({ ok: false, error: "MISSING_FIELDS" });
-        if (!isValidRoomCode(roomId)) return callback({ ok: false, error: "INVALID_ROOM_CODE" });
+        if (!isValidRoomCode(roomId) || !isValidClientId(clientId)) return callback({ ok: false, error: "INVALID_ROOM_CODE" });
 
+        const normalizedRoomId = roomId.trim().toUpperCase();
         const verifiedCreator = verifyCreatorProof(payload && payload.creatorProof);
         const skin = sanitizeSkinSelection(payload && payload.skinId, payload && payload.skinFlag, { isCreator: verifiedCreator });
-        const resultat = gestionnaireRooms.joinRoom(roomId, clientId, name, playerToken, skin, verifiedCreator);
+        const resultat = gestionnaireRooms.joinRoom(
+            normalizedRoomId,
+            clientId,
+            name,
+            playerToken,
+            skin,
+            verifiedCreator,
+            {
+                watch: Boolean(watch),
+                allowSpectator: allowSpectator !== false
+            }
+        );
         if (!resultat.ok) return callback(resultat);
 
-        gestionnaireRooms.attacherSocket(roomId, clientId, socket.id);
-        socket.join(roomId);
-        socket.data.roomId   = roomId;
+        if (resultat.role === "spectator") {
+            gestionnaireRooms.attacherSpectatorSocket(normalizedRoomId, clientId, socket.id);
+            socket.join(normalizedRoomId);
+            socket.data.roomId   = normalizedRoomId;
+            socket.data.clientId = clientId;
+            socket.data.role     = "spectator";
+
+            const vue = sanitizeRoomForBroadcast(resultat.room);
+            const ackPayload = {
+                ok: true,
+                role: "spectator",
+                room: vue,
+                you: sanitizeSelfSpectator(resultat.spectator, { includeToken: !resultat.reconnected }),
+                reconnected: Boolean(resultat.reconnected),
+                spectatorCount: vue.spectatorCount,
+                state: resultat.room.gameState || null,
+                turnDeadlineAt: resultat.room.status === "playing" ? (resultat.room.turnDeadlineAt || null) : null,
+                turnDurationMs: resultat.room.status === "playing" ? (resultat.room.turnDurationMs || TURN_DURATION_MS) : null
+            };
+            callback(ackPayload);
+            io.to(normalizedRoomId).emit("SPECTATOR_COUNT_UPDATE", {
+                roomId: normalizedRoomId,
+                spectatorCount: vue.spectatorCount,
+                room: vue
+            });
+            return;
+        }
+
+        gestionnaireRooms.attacherSocket(normalizedRoomId, clientId, socket.id);
+        socket.join(normalizedRoomId);
+        socket.data.roomId   = normalizedRoomId;
         socket.data.clientId = clientId;
+        socket.data.role     = "player";
 
         const vue = sanitizeRoomForBroadcast(resultat.room);
         const ackPayload = {
             ok: true,
+            role: "player",
             room: vue,
             you: sanitizeSelfPlayer(resultat.player, { includeToken: !resultat.reconnected }),
             reconnected: resultat.reconnected
@@ -1550,9 +1831,9 @@ io.on("connection", (socket) => {
         callback(ackPayload);
 
         if (resultat.reconnected) {
-            io.to(roomId).emit("RECONNECTED", vue);
+            io.to(normalizedRoomId).emit("RECONNECTED", vue);
         } else {
-            io.to(roomId).emit("PLAYER_JOINED", vue);
+            io.to(normalizedRoomId).emit("PLAYER_JOINED", vue);
         }
     });
 
@@ -1561,6 +1842,10 @@ io.on("connection", (socket) => {
         const { roomId, clientId, playerToken } = payload || {};
         if (!roomId || !clientId || !playerToken) {
             if (callback) callback({ ok: false, error: "MISSING_FIELDS" });
+            return;
+        }
+        if (!isValidRoomCode(roomId) || !isValidClientId(clientId) || typeof playerToken !== "string" || playerToken.length > 200) {
+            if (callback) callback({ ok: false, error: "INVALID_INPUT" });
             return;
         }
 
@@ -1585,6 +1870,7 @@ io.on("connection", (socket) => {
         socket.join(roomId);
         socket.data.roomId   = roomId;
         socket.data.clientId = clientId;
+        socket.data.role     = resultat.role || "player";
 
         if (callback) callback(resultat);
     });
@@ -1592,6 +1878,30 @@ io.on("connection", (socket) => {
     socket.on("ROOM_LEAVE", (payload, callback) => {
         expirerRoomsAttente();
         const { roomId, clientId } = payload || {};
+        if (!isValidRoomCode(roomId) || !isValidClientId(clientId)) {
+            if (callback) callback({ ok: false, error: "INVALID_INPUT" });
+            return;
+        }
+        const liveRoom = gestionnaireRooms.getRoom(roomId);
+        if (liveRoom && isSpectatorClient(liveRoom, clientId, socket)) {
+            const specLeave = gestionnaireRooms.leaveSpectator(roomId, clientId);
+            if (!specLeave.ok) {
+                if (callback) callback(specLeave);
+                return;
+            }
+            socket.leave(roomId);
+            socket.data.roomId = null;
+            socket.data.clientId = null;
+            socket.data.role = null;
+            const vue = sanitizeRoomForBroadcast(specLeave.room);
+            io.to(roomId).emit("SPECTATOR_COUNT_UPDATE", {
+                roomId,
+                spectatorCount: vue.spectatorCount,
+                room: vue
+            });
+            if (callback) callback({ ok: true, role: "spectator" });
+            return;
+        }
         const resultat = handleRoomLeaveRequest({
             gestionnaireRooms,
             roomId,
@@ -1603,6 +1913,7 @@ io.on("connection", (socket) => {
             socket.leave(roomId);
             socket.data.roomId = null;
             socket.data.clientId = null;
+            socket.data.role = null;
         }
         if (callback) callback(resultat);
     });
@@ -1610,6 +1921,10 @@ io.on("connection", (socket) => {
     socket.on("GAME_START", (payload, callback) => {
         expirerRoomsAttente();
         const { roomId, clientId } = payload || {};
+        if (!isValidRoomCode(roomId) || !isValidClientId(clientId)) {
+            if (callback) callback({ ok: false, error: "INVALID_INPUT" });
+            return;
+        }
         const resultat = handleGameStartRequest({
             gestionnaireRooms,
             roomId,
@@ -1627,10 +1942,18 @@ io.on("connection", (socket) => {
             if (callback) callback({ ok: false, error: "MISSING_FIELDS" });
             return;
         }
+        if (!isValidRoomCode(roomId) || !isValidClientId(clientId)) {
+            if (callback) callback({ ok: false, error: "INVALID_INPUT" });
+            return;
+        }
 
         const room = gestionnaireRooms.getRoom(roomId);
         if (!room) {
             if (callback) callback({ ok: false, error: "ROOM_NOT_FOUND" });
+            return;
+        }
+        if (isSpectatorClient(room, clientId, socket)) {
+            if (callback) callback({ ok: false, error: "SPECTATOR_NOT_ALLOWED" });
             return;
         }
         const player = getPlayerInRoom(room, clientId);
@@ -1683,6 +2006,10 @@ io.on("connection", (socket) => {
             if (callback) callback({ ok: false, error: "MISSING_FIELDS" });
             return;
         }
+        if (!isValidRoomCode(roomId) || !isValidClientId(clientId)) {
+            if (callback) callback({ ok: false, error: "INVALID_INPUT" });
+            return;
+        }
 
         const resultat = handleGameRollRequest({
             gestionnaireRooms,
@@ -1703,7 +2030,7 @@ io.on("connection", (socket) => {
             if (callback) callback({ ok: false, error: "MISSING_FIELDS" });
             return;
         }
-        if (!isValidRoomCode(roomId) || !isValidPawnIndex(tokenIndex)) {
+        if (!isValidRoomCode(roomId) || !isValidClientId(clientId) || !isValidPawnIndex(tokenIndex)) {
             if (callback) callback({ ok: false, error: "INVALID_INPUT" });
             return;
         }
@@ -1738,6 +2065,10 @@ io.on("connection", (socket) => {
             if (callback) callback({ ok: false, error: "MISSING_FIELDS" });
             return;
         }
+        if (!isValidRoomCode(roomId) || !isValidClientId(clientId)) {
+            if (callback) callback({ ok: false, error: "INVALID_INPUT" });
+            return;
+        }
 
         const resultat = handleGameRematchRequest({
             gestionnaireRooms,
@@ -1755,14 +2086,43 @@ io.on("connection", (socket) => {
         } : { ok: false, error: resultat.error });
     });
 
+    socket.on("GAME_EMOTE", (payload, callback) => {
+        const { roomId, clientId, emoteId } = payload || {};
+        const resultat = handleGameEmoteRequest({
+            gestionnaireRooms,
+            roomId,
+            clientId,
+            emoteId,
+            socket,
+            rateLimiter: emoteRateLimiter,
+            now: Date.now(),
+            emitRoom: (targetRoomId, eventName, eventPayload) => io.to(targetRoomId).emit(eventName, eventPayload)
+        });
+        if (callback) callback(resultat.ok ? { ok: true } : { ok: false, error: resultat.error });
+    });
+
     socket.on("disconnect", () => {
+        scheduleOnlineCountBroadcast();
         if (removeFromRankedQueueBySocket(socket.id)) {
             emitRankedQueueStatuses(Date.now());
         }
-        const { roomId, clientId } = socket.data || {};
+        const { roomId, clientId, role } = socket.data || {};
         if (!roomId || !clientId) return;
 
         expirerRoomsAttente();
+        const liveRoom = gestionnaireRooms.getRoom(roomId);
+        if (liveRoom && (role === "spectator" || gestionnaireRooms.isSpectator(liveRoom, clientId))) {
+            const disc = gestionnaireRooms.markSpectatorDisconnected(roomId, clientId);
+            if (disc.ok) {
+                const vue = sanitizeRoomForBroadcast(disc.room);
+                io.to(roomId).emit("SPECTATOR_COUNT_UPDATE", {
+                    roomId,
+                    spectatorCount: vue.spectatorCount,
+                    room: vue
+                });
+            }
+            return;
+        }
         handlePlayerDisconnect({
             gestionnaireRooms,
             roomId,
@@ -1814,8 +2174,16 @@ module.exports = {
     handleTurnTimeout,
     createRateLimiter,
     checkChatRateLimit,
+    handleGameEmoteRequest,
+    emoteRateLimiter,
+    ALLOWED_EMOTE_IDS,
+    EMOTE_COOLDOWN_MS,
+    ONLINE_COUNT_THROTTLE_MS,
     isValidRoomCode,
+    isValidClientId,
     isValidColor,
     isValidPawnIndex,
-    isValidCountry
+    isValidCountry,
+    profilePutLimiter,
+    profilePutIpLimiter
 };

@@ -14,6 +14,7 @@
             rarity: "Défaut",
             rarityClass: "default",
             category: "classique",
+            price: 0,
             includes: "Base porcelaine · Pions 3D satinés · Pointillés"
         }),
         frost: Object.freeze({
@@ -22,6 +23,7 @@
             rarity: "Hiver",
             rarityClass: "winter",
             category: "saison",
+            price: 80,
             pawnSprite: "/assets/skins/frost-pawn.png",
             includes: "Base givrée · Pions cristal · Flocons"
         }),
@@ -31,6 +33,7 @@
             rarity: "Légendaire",
             rarityClass: "legendary",
             category: "prestige",
+            price: 240,
             baseTexture: "/assets/skins/gold-base.jpg",
             pawnSprite: "/assets/skins/gold-pawn.png",
             includes: "Or ciselé · Velours · Étincelles d’or"
@@ -41,6 +44,7 @@
             rarity: "Pays",
             rarityClass: "nation",
             category: "nation",
+            price: 0,
             includes: "Tissu satiné · Pions emblème · Ruban"
         }),
         neon: Object.freeze({
@@ -49,6 +53,7 @@
             rarity: "Épique",
             rarityClass: "epic",
             category: "univers",
+            price: 160,
             pawnSprite: "/assets/skins/neon-pawn.png",
             includes: "Circuits cyan · Halo néon · Tirets"
         }),
@@ -58,6 +63,7 @@
             rarity: "Épique",
             rarityClass: "epic",
             category: "univers",
+            price: 110,
             baseTexture: "/assets/skins/voxel-base.jpg",
             pawnSprite: "/assets/skins/voxel-pawn.png",
             includes: "Base bois & herbe · Pions bloc 3D · Pixels"
@@ -68,6 +74,7 @@
             rarity: "Légendaire",
             rarityClass: "legendary",
             category: "univers",
+            price: 280,
             baseTexture: "/assets/skins/cosmic-base.jpg",
             pawnSprite: "/assets/skins/cosmic-pawn.png",
             includes: "Constellations · Pions planète · Comète"
@@ -78,6 +85,7 @@
             rarity: "Épique",
             rarityClass: "epic",
             category: "univers",
+            price: 130,
             pawnSprite: "/assets/skins/jade-pawn.png",
             includes: "Pierre jade · Pions totem · Feuilles d’or"
         }),
@@ -87,6 +95,7 @@
             rarity: "Épique",
             rarityClass: "epic",
             category: "univers",
+            price: 150,
             baseTexture: "/assets/skins/sakura-base.jpg",
             pawnSprite: "/assets/skins/sakura-pawn.png",
             includes: "Bambou & fleurs · Porcelaine nacrée · Pétales"
@@ -98,6 +107,7 @@
             rarityClass: "founder",
             category: "exclusif",
             exclusive: "founder",
+            price: null,
             pawnSprite: "/assets/skins/founder-pawn.png",
             includes: "Or champagne · Ébène · Halo royal"
         })
@@ -110,6 +120,19 @@
         MA: Object.freeze({ code: "MA", name: "Maroc", emoji: "🇲🇦" }),
         FR: Object.freeze({ code: "FR", name: "France", emoji: "🇫🇷" })
     });
+
+    function getSkinCoinPrice(skinId) {
+        const normalized = typeof skinId === "string" ? skinId.trim().toLowerCase() : "";
+        if (!Object.prototype.hasOwnProperty.call(SKIN_CATALOG, normalized)) return null;
+        const def = SKIN_CATALOG[normalized];
+        if (!def || def.exclusive === "founder") return null;
+        return Number.isFinite(def.price) && def.price > 0 ? def.price : 0;
+    }
+
+    function canUnlockSkinWithCoins(skinId) {
+        const price = getSkinCoinPrice(skinId);
+        return Number.isFinite(price) && price > 0;
+    }
 
     function sanitizeSkinSelection(skinId, skinFlag, options) {
         const normalizedSkinId = typeof skinId === "string" ? skinId.trim().toLowerCase() : "";
@@ -128,5 +151,5 @@
         return { skinId: selectedSkinId, skinFlag: selectedFlag };
     }
 
-    return Object.freeze({ SKIN_CATALOG, FLAG_CATALOG, sanitizeSkinSelection });
+    return Object.freeze({ SKIN_CATALOG, FLAG_CATALOG, getSkinCoinPrice, canUnlockSkinWithCoins, sanitizeSkinSelection });
 });

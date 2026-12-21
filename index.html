@@ -3,43 +3,58 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="monludo — retrouve tes amis pour une partie de Ludo moderne en 3D, en local ou en ligne avec classement Elo.">
+  <meta name="description" content="Jouez gratuitement à monludo, un jeu de Ludo 3D sur navigateur : bots IA, mode local Passer-jouer, salons privés entre amis et duel classé 1v1 Elo.">
+  <link rel="canonical" href="https://monludo.onrender.com/">
   <meta name="theme-color" content="#F7F4EE">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="monludo">
   <meta property="og:type" content="website">
+  <meta property="og:locale" content="fr_FR">
   <meta property="og:site_name" content="monludo">
-  <meta property="og:title" content="monludo — Ludo moderne 3D en local ou en ligne">
-  <meta property="og:description" content="Retrouve tes amis pour une partie de Ludo 3D fluide : mode local Pass &amp; Play, salles privées, classement Elo 1v1 et 10 skins procéduraux.">
+  <meta property="og:title" content="monludo — Jeu de Ludo 3D en ligne gratuit | Local, Amis &amp; Classé 1v1">
+  <meta property="og:description" content="Jouez gratuitement à monludo, un jeu de Ludo 3D sur navigateur : bots IA, mode local Passer-jouer, salons privés entre amis et duel classé 1v1 Elo.">
   <meta property="og:url" content="https://monludo.onrender.com/">
   <meta property="og:image" content="https://monludo.onrender.com/assets/og-preview.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Aperçu du jeu de Ludo 3D en ligne gratuit monludo">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="monludo — Ludo moderne 3D en local ou en ligne">
-  <meta name="twitter:description" content="Retrouve tes amis pour une partie de Ludo 3D fluide : mode local Pass &amp; Play, salles privées et classement Elo.">
+  <meta name="twitter:title" content="monludo — Jeu de Ludo 3D en ligne gratuit | Local, Amis &amp; Classé 1v1">
+  <meta name="twitter:description" content="Jouez gratuitement à monludo, un jeu de Ludo 3D sur navigateur : bots IA, mode local Passer-jouer, salons privés entre amis et duel classé 1v1 Elo.">
   <meta name="twitter:image" content="https://monludo.onrender.com/assets/og-preview.png">
+  <meta name="twitter:image:alt" content="Aperçu du jeu de Ludo 3D en ligne gratuit monludo">
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
   <link rel="icon" type="image/png" sizes="192x192" href="/assets/pwa-192x192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.json">
-  <title>monludo — Ludo moderne 3D</title>
+  <title>monludo — Jeu de Ludo 3D en ligne gratuit | Local, Amis &amp; Classé 1v1</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css?v=16">
-  <link rel="stylesheet" href="style-fix.css?v=28">
+  <link rel="stylesheet" href="style-fix.css?v=31">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "WebApplication",
+    "@type": "VideoGame",
     "name": "monludo",
-    "applicationCategory": "GameApplication",
+    "url": "https://monludo.onrender.com/",
+    "image": "https://monludo.onrender.com/assets/og-preview.png",
+    "description": "Jouez gratuitement à monludo, un jeu de Ludo 3D sur navigateur : bots IA, mode local Passer-jouer, salons privés entre amis et duel classé 1v1 Elo.",
+    "inLanguage": "fr",
+    "genre": ["Board game", "Strategy", "Casual"],
+    "gamePlatform": ["Web browser", "Mobile browser"],
+    "applicationCategory": "Game",
     "operatingSystem": "All",
-    "description": "Jeu de Ludo moderne en 3D jouable en local (Pass & Play ou contre des bots) et en ligne avec classement Elo.",
-    "url": "https://monludo.onrender.com/"
+    "playMode": ["SinglePlayer", "MultiPlayer"],
+    "isAccessibleForFree": true,
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "EUR"
+    }
   }
   </script>
   <script type="importmap">
@@ -50,6 +65,7 @@
     }
   }
   </script>
+  <!-- Coller ici la balise <meta name="google-site-verification" content="..."> fournie par Google Search Console -->
 </head>
 <body>
   <div class="snowfall" aria-hidden="true">
@@ -254,8 +270,15 @@
 
         <section class="home-card config-card" aria-label="Lancez une partie">
           <div class="config-card-intro">
+            <div class="home-meta-strip">
+              <span id="homeOnlineCountPill" class="home-online-pill" hidden aria-live="polite">
+                <span class="home-online-dot" aria-hidden="true"></span>
+                <span id="homeOnlineCountText">1 en ligne</span>
+              </span>
+              <span id="homeSeasonBadge" class="home-season-badge" hidden></span>
+            </div>
             <h1 class="config-card-title">Lancez une partie</h1>
-            <p class="config-card-sub">Choisissez votre mode de jeu</p>
+            <p id="homeConfigSub" class="config-card-sub">Choisissez votre mode de jeu</p>
           </div>
 
           <div class="launch-stack">
@@ -306,6 +329,9 @@
               </button>
             </div>
           </div>
+          <p class="home-seo-desc">
+            monludo est un jeu de Ludo 3D gratuit sur navigateur : affrontez des bots, partagez une table locale en Passer-jouer, ouvrez un salon privé entre amis ou grimpez le classement Elo en 1v1.
+          </p>
         </section>
       </main>
     </section>
@@ -318,6 +344,9 @@
         </button>
         <div id="gameModeLabel" class="mode-label-pill">monludo · Partie locale</div>
         <div class="topbar-actions">
+          <span id="seriesStatusPill" class="series-status-pill" hidden aria-live="polite"></span>
+          <span id="spectatorBadge" class="spectator-badge" hidden>Spectateur</span>
+          <span id="spectatorCountPill" class="spectator-count-pill" hidden aria-label="Spectateurs en direct">👁 0</span>
           <button id="waitingRoomPill" class="waiting-room-pill" type="button" hidden aria-label="Ouvrir la salle en attente"></button>
           <button id="onlineChatToggle" class="online-chat-toggle" type="button" hidden aria-expanded="false">
             <span>Chat</span><span id="chatUnreadBadge" class="chat-unread-badge" hidden aria-label="Nouveaux messages">0</span>
@@ -334,6 +363,7 @@
           <strong>monludo</strong>
           <span class="table-pill-sep" aria-hidden="true">·</span>
           <span id="tableModeText">Pass &amp; Play</span>
+          <span id="tableSeriesPill" class="table-series-pill" hidden></span>
         </div>
         <div class="table-micro-pill" role="toolbar" aria-label="Actions rapides">
           <button id="tableMenuBtn" class="table-pill-btn" type="button" aria-label="Retour au menu">
@@ -363,6 +393,7 @@
           <div class="board-frame">
             <div id="ludoBoard3D" class="ludo-board-3d" aria-label="Plateau de jeu monludo en 3D"></div>
             <div id="ludoBoard" role="grid" aria-label="Plateau de jeu monludo"></div>
+            <div id="boardEmoteLayer" class="board-emote-layer" aria-hidden="true"></div>
           </div>
           <!-- Boutons flottants latéraux discrets (2 joueurs téléphone portrait) -->
           <button id="edgeMenuBtn" class="table-edge-btn table-edge-left" type="button" hidden aria-label="Menu">
@@ -424,6 +455,15 @@
             <span id="diceValueText" class="dice-value-text sr-only" aria-live="polite"></span>
             <p id="diceMessage" class="dice-message">Au tour du joueur rouge. Lance le dé.</p>
           </section>
+
+          <div id="onlineEmoteBar" class="online-emote-bar" hidden role="group" aria-label="Réactions rapides en ligne">
+            <button class="emote-btn" type="button" data-emote-id="thumbsup" aria-label="Bien joué">👍</button>
+            <button class="emote-btn" type="button" data-emote-id="laugh" aria-label="Haha">😂</button>
+            <button class="emote-btn" type="button" data-emote-id="fire" aria-label="En feu">🔥</button>
+            <button class="emote-btn" type="button" data-emote-id="crown" aria-label="Roi">👑</button>
+            <button class="emote-btn" type="button" data-emote-id="wow" aria-label="Oh !">😮</button>
+            <button class="emote-btn" type="button" data-emote-id="wave" aria-label="Salut">👋</button>
+          </div>
 
           <section class="players-card" aria-label="Joueurs en partie">
             <div class="players-card-heading"><strong>Joueurs</strong><span>4 maisons</span></div>
@@ -562,6 +602,14 @@
         </div>
       </div>
 
+      <label class="series-toggle-row" for="localSeriesToggle">
+        <span class="series-toggle-copy">
+          <strong>Série (Best-of-3)</strong>
+          <small>Premier joueur à 2 manches gagnées</small>
+        </span>
+        <input id="localSeriesToggle" class="series-toggle-input" type="checkbox">
+      </label>
+
       <div class="ui-modal-footer">
         <button id="cancelConfigBtn" class="ghost-button" type="button">Fermer</button>
         <button id="confirmConfigBtn" class="btn-forest-3d" type="button">Valider &amp; Lancer</button>
@@ -594,11 +642,20 @@
                 <strong id="profilePseudoView">Joueur</strong>
                 <span id="profileFounderBadge" class="founder-badge" hidden>👑 Fondateur</span>
                 <span id="profileDailyStreakBadge" class="profile-daily-streak" title="Jours consécutifs avec au moins une partie terminée" hidden>🔥 1 jour</span>
+                <span id="profileCoinsBadge" class="coins-pill" title="Pièces monludo gratuites">🪙 <span id="profileCoinsCount">0</span></span>
               </div>
               <p id="profileBioView" class="profile-bio-text" hidden></p>
               <small id="profileRecordView" class="profile-record-sub">0 victoire(s) · 0 défaite(s)</small>
             </div>
           </div>
+        </div>
+
+        <div class="profile-gift-card" aria-label="Cadeau du jour">
+          <div class="profile-gift-copy">
+            <strong>Cadeau du jour</strong>
+            <small id="profileDailyGiftStatus">Disponible aujourd'hui · 100 % gratuit</small>
+          </div>
+          <button id="profileDailyGiftBtn" class="btn-champagne-3d profile-gift-btn" type="button">🎁 +50 🪙</button>
         </div>
 
         <div class="profile-stats-grid" aria-label="Statistiques du joueur">
@@ -650,6 +707,14 @@
             </div>
           </div>
         </div>
+
+        <section class="profile-challenges-section" aria-label="Défis du jour">
+          <div class="profile-section-head">
+            <strong>Défis du jour</strong>
+            <span id="profileChallengesReset" class="profile-section-count">Minuit</span>
+          </div>
+          <div id="profileChallengesList" class="profile-challenges-list"></div>
+        </section>
 
         <section class="profile-badges-section" aria-label="Badges débloqués">
           <div class="profile-section-head">
@@ -831,12 +896,13 @@
         <div class="winner-medal" aria-hidden="true">
           <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
         </div>
-        <span class="winner-kicker">Fin de partie</span>
+        <span id="winnerKicker" class="winner-kicker">Fin de partie</span>
         <div class="winner-title-row">
           <span class="winner-color-dot" id="winnerColorDot"></span>
           <h2 id="winnerName">Joueur rouge</h2>
         </div>
-        <p class="winner-subtitle">remporte la partie !</p>
+        <p id="winnerSubtitle" class="winner-subtitle">remporte la partie !</p>
+        <div id="winnerSeriesBanner" class="winner-series-banner" hidden aria-live="polite"></div>
       </div>
 
       <div id="winnerPodium" class="winner-podium" aria-label="Podium de la partie"></div>
@@ -855,6 +921,8 @@
           <span class="winner-stat-label">Tours joués</span>
         </div>
       </div>
+
+      <p id="winnerCoinsNote" class="winner-coins-note" hidden aria-live="polite"></p>
 
       <div id="rankedResultCard" class="ranked-result-card" hidden aria-live="polite">
         <div class="ranked-result-top">
@@ -1001,10 +1069,18 @@
           <div class="online-invite-actions">
             <button type="button" class="ghost-button" id="copyRoomCodeBtn">Copier</button>
             <button type="button" class="ghost-button online-copy-link-btn" id="copyInviteLinkBtn">Copier le lien</button>
+            <button type="button" class="ghost-button online-copy-link-btn" id="copySpectatorLinkBtn">Lien spectateur</button>
             <button type="button" class="ghost-button online-share-link-btn" id="shareInviteLinkBtn" hidden>Partager</button>
           </div>
         </div>
-        <div class="online-players-header"><span>Joueurs dans la salle</span><span id="onlinePlayersCount">0/4</span></div>
+        <label id="onlineSeriesRow" class="series-toggle-row online-series-row" for="onlineSeriesToggle">
+          <span class="series-toggle-copy">
+            <strong>Série (Best-of-3)</strong>
+            <small id="onlineSeriesHint">Premier à 2 manches gagnées</small>
+          </span>
+          <input id="onlineSeriesToggle" class="series-toggle-input" type="checkbox">
+        </label>
+        <div class="online-players-header"><span>Joueurs dans la salle</span><span class="online-players-header-meta"><span id="onlineSpectatorsLine" class="online-spectators-chip" hidden>👁 0</span><span id="onlinePlayersCount">0/4</span></span></div>
         <ul id="onlinePlayersList" class="online-players-list"></ul>
         <div class="online-actions-row">
           <button type="button" class="btn-forest-3d" id="startOnlineGameBtn" disabled hidden>Démarrer la partie</button>
@@ -1091,6 +1167,8 @@
           <h2 id="shopTitle">Armurerie 3D &amp; Skins</h2>
         </div>
         <div class="shop-header-right">
+          <span id="shopCoinsPill" class="coins-pill" title="Pièces monludo gratuites">🪙 <span id="shopCoinsCount">0</span></span>
+          <button id="shopDailyGiftBtn" class="shop-gift-pill" type="button" title="Cadeau quotidien gratuit">🎁 +50</button>
           <span id="shopSkinCount" class="shop-count-label">10 skins</span>
           <button id="shopOpenProfileBtn" class="shop-profile-link" type="button">Mon Profil</button>
           <button id="closeShopBtn" class="modal-close-btn" type="button" aria-label="Fermer la boutique">×</button>
@@ -1210,9 +1288,9 @@
   <script src="shared/game.js?v=1"></script>
   <script src="/socket.io/socket.io.js"></script>
   <script src="audio.js?v=2"></script>
-  <script type="module" src="board3d.js?v=8"></script>
-  <script type="module" src="shop3d.js?v=4"></script>
-  <script src="script.js?v=34"></script>
+  <script type="module" src="board3d.js?v=9"></script>
+  <script type="module" src="shop3d.js?v=5"></script>
+  <script src="script.js?v=36"></script>
 
   <script>
     (function () {
@@ -1382,13 +1460,6 @@
       if (closeRulesBtn) closeRulesBtn.addEventListener("click", () => closeModal(rulesModal));
       if (closeRulesFooterBtn) closeRulesFooterBtn.addEventListener("click", () => closeModal(rulesModal));
       if (rulesModal) rulesModal.addEventListener("click", (e) => { if (e.target === rulesModal) closeModal(rulesModal); });
-
-      document.addEventListener("keydown", function (event) {
-        if (event.key !== "Escape") return;
-        if (configModal && !configModal.hidden) closeModal(configModal);
-        if (profileModal && !profileModal.hidden) closeModal(profileModal);
-        if (rulesModal && !rulesModal.hidden) closeModal(rulesModal);
-      });
 
       /* Sync subtle "Dernier : X" pill visibility (hidden when "—") */
       const lastRollVal = document.getElementById("lastResultValue");

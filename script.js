@@ -34,7 +34,9 @@ const {
      SAFE_RING_INDEXES,
      DICE_PIP_PATTERNS,
      BOT_CONFIG,
-     GAME_MODES
+     GAME_MODES,
+     SEASON_CONFIG,
+     GAME_EMOTES
 } = window.LudoConstants;
 
 /* ============================================================
@@ -51,7 +53,13 @@ const {
     createTokens,
     createInitialState
 } = window.LudoState;
-const { SKIN_CATALOG, FLAG_CATALOG, sanitizeSkinSelection } = window.LudoSkins;
+const {
+    SKIN_CATALOG,
+    FLAG_CATALOG,
+    getSkinCoinPrice,
+    canUnlockSkinWithCoins,
+    sanitizeSkinSelection
+} = window.LudoSkins;
 
 const EQUIPPED_SKIN_KEY = "ludo_equipped_skin_v1";
 let skinOnlineGame = false;
@@ -826,18 +834,45 @@ function addHistoryEntry(color, text) {
     renderHistory();
 }
 
+function appendSafeHistoryText(container, rawText) {
+    const str = String(rawText || "");
+    const parts = str.split(/(<strong>[\s\S]*?<\/strong>)/g);
+    parts.forEach(part => {
+        if (!part) return;
+        const match = part.match(/^<strong>([\s\S]*?)<\/strong>$/);
+        if (match) {
+            const strong = document.createElement("strong");
+            strong.textContent = match[1];
+            container.appendChild(strong);
+        } else {
+            container.appendChild(document.createTextNode(part));
+        }
+    });
+}
+
 function renderHistory() {
     if (!historyList) return;
 
+    historyList.replaceChildren();
     if (gameState.history.length === 0) {
-        historyList.innerHTML = '<div class="history-empty">Aucun événement.</div>';
+        const empty = document.createElement("div");
+        empty.className = "history-empty";
+        empty.textContent = "Aucun événement.";
+        historyList.appendChild(empty);
     } else {
-        historyList.innerHTML = gameState.history.map(entry =>
-            '<div class="history-entry">' +
-                '<span class="history-entry-dot ' + entry.color + '"></span>' +
-                '<span class="history-entry-text">' + entry.text + '</span>' +
-            '</div>'
-        ).join("");
+        const allowedColors = new Set(["red", "green", "blue", "yellow"]);
+        gameState.history.forEach(entry => {
+            const row = document.createElement("div");
+            row.className = "history-entry";
+            const dot = document.createElement("span");
+            const safeColor = allowedColors.has(entry.color) ? entry.color : "red";
+            dot.className = "history-entry-dot " + safeColor;
+            const textEl = document.createElement("span");
+            textEl.className = "history-entry-text";
+            appendSafeHistoryText(textEl, entry.text);
+            row.append(dot, textEl);
+            historyList.appendChild(row);
+        });
     }
 
     if (historyCount) historyCount.textContent = gameState.history.length;
@@ -971,6 +1006,14 @@ function updateActionPanel() {
     }
 
     if (!estPartieLocale()) {
+        if (typeof estSpectateurEnLigne === "function" && estSpectateurEnLigne()) {
+            diceButton.disabled = true;
+            diceButtonLabel.textContent = "MODE SPECTATEUR";
+            if (!gameState.isRolling && !gameState.isAnimatingMove) {
+                setGameMessage("Mode spectateur — lecture seule en direct.");
+            }
+            return;
+        }
         const cestMonTour = color === onlineSession.myColor;
         diceButton.disabled = !cestMonTour
             || gameState.isRolling || gameState.isAnimatingMove || gameState.diceRolled;
@@ -1249,7 +1292,7 @@ function getBoard3DLegalMoveKeys() {
     if (gameState.isRolling || gameState.isAnimatingMove) return [];
     const color = currentPlayerColor();
     if (estPartieLocale() && estBot(color)) return [];
-    if (!estPartieLocale() && color !== onlineSession.myColor) return [];
+    if (!estPartieLocale() && (estSpectateurEnLigne() || color !== onlineSession.myColor)) return [];
     if (!Array.isArray(gameState.legalMoves)) return [];
     return gameState.legalMoves.map(m => color + "-" + m.tokenIndex);
 }
@@ -1283,7 +1326,7 @@ function syncBoard3D() {
     const activeColor = currentPlayerColor();
     const canInteract = estPartieLocale()
         ? !estBot(activeColor)
-        : activeColor === onlineSession.myColor;
+        : (!estSpectateurEnLigne() && activeColor === onlineSession.myColor);
     b3d.syncState(gameState, {
         activeColor,
         canInteract,
@@ -1632,6 +1675,10 @@ function handleTokenSelection(color, tokenIndex) {
     if (gameState.isRolling || gameState.isAnimatingMove || gameState.isBotThinking) return;
 
     if (!estPartieLocale()) {
+        if (estSpectateurEnLigne()) {
+            showToast("Mode spectateur (lecture seule).");
+            return;
+        }
         if (color !== onlineSession.myColor) {
             showToast("Ce pion ne t'appartient pas.");
             return;
@@ -1932,6 +1979,10 @@ function terminerPartie(color) {
     if (typeof enregistrerStatsRetentionFinPartie === "function") {
         enregistrerStatsRetentionFinPartie(color);
     }
+    if (typeof enregistrerVictoireSerieLocale === "function" && estPartieLocale()) {
+        enregistrerVictoireSerieLocale(color);
+    }
+    if (typeof renderSeriesStatusUI === "function") renderSeriesStatusUI();
     if (diceButton) diceButton.disabled = true;
     if (diceButtonLabel) diceButtonLabel.textContent = "PARTIE TERMINÉE";
     hideBonusBadge();
@@ -2213,6 +2264,10 @@ async function lancerDe(lancePourLeBot) {
 
     if (!estPartieLocale()) {
         if (lancePourLeBot === true) return;
+        if (estSpectateurEnLigne()) {
+            showToast("Mode spectateur (lecture seule).");
+            return;
+        }
         if (currentPlayerColor() !== onlineSession.myColor) {
             showToast("Ce n'est pas ton tour.");
             return;
@@ -2539,7 +2594,63 @@ function showWinnerOverlay(color) {
     if (sixEl) sixEl.textContent = String(matchStats.sixes);
     if (turnEl) turnEl.textContent = String(matchStats.turns);
 
-    lastWinnerShareText = "🏆 " + winLabel + " a gagné sur monludo ! ("
+    const coinsNoteEl = document.getElementById("winnerCoinsNote");
+    if (coinsNoteEl) {
+        if (lastWinnerCoinReward && lastWinnerCoinReward.total > 0) {
+            coinsNoteEl.textContent = "+" + lastWinnerCoinReward.total + " 🪙 gagnées"
+                + (lastWinnerCoinReward.victory > 0 ? " (dont victoire)" : "");
+            coinsNoteEl.hidden = false;
+        } else {
+            coinsNoteEl.hidden = true;
+            coinsNoteEl.textContent = "";
+        }
+    }
+
+    const activeSeries = typeof obtenirSerieActive === "function" ? obtenirSerieActive() : null;
+    const winnerKickerEl = document.getElementById("winnerKicker");
+    const winnerSubtitleEl = document.getElementById("winnerSubtitle");
+    const winnerSeriesBannerEl = document.getElementById("winnerSeriesBanner");
+    if (activeSeries && activeSeries.enabled) {
+        const isChampion = Boolean(activeSeries.winnerColor);
+        if (winnerKickerEl) {
+            winnerKickerEl.textContent = isChampion
+                ? "Champion de la série"
+                : ("Manche " + (activeSeries.round || 1) + "/" + (activeSeries.bestOf || 3));
+        }
+        if (winnerSubtitleEl) {
+            winnerSubtitleEl.textContent = isChampion
+                ? "remporte la série (Best-of-3) !"
+                : "remporte cette manche !";
+        }
+        if (winnerSeriesBannerEl) {
+            winnerSeriesBannerEl.replaceChildren();
+            winnerSeriesBannerEl.classList.toggle("is-champion", isChampion);
+            const wins = activeSeries.wins || {};
+            const order = (gameState && Array.isArray(gameState.activePlayers)) ? gameState.activePlayers : Object.keys(wins);
+            const colorsToShow = Array.from(new Set([].concat(order, Object.keys(wins))));
+            colorsToShow.forEach(c => {
+                const entry = document.createElement("span");
+                entry.className = "winner-series-entry";
+                const dot = document.createElement("span");
+                dot.className = "series-score-dot filled " + c;
+                const txt = document.createElement("span");
+                txt.textContent = nomCourt(c) + " : " + (Number(wins[c]) || 0) + "/" + (activeSeries.targetWins || 2);
+                entry.append(dot, txt);
+                winnerSeriesBannerEl.appendChild(entry);
+            });
+            winnerSeriesBannerEl.hidden = false;
+        }
+    } else {
+        if (winnerKickerEl) winnerKickerEl.textContent = "Fin de partie";
+        if (winnerSubtitleEl) winnerSubtitleEl.textContent = "remporte la partie !";
+        if (winnerSeriesBannerEl) {
+            winnerSeriesBannerEl.hidden = true;
+            winnerSeriesBannerEl.classList.remove("is-champion");
+            winnerSeriesBannerEl.replaceChildren();
+        }
+    }
+
+    lastWinnerShareText = "🏆 " + winLabel + (activeSeries && activeSeries.winnerColor ? " est champion de la série Best-of-3" : " a gagné") + " sur monludo ! ("
         + matchStats.captures + " captures, " + matchStats.sixes + " six, " + matchStats.turns + " tours) — Viens jouer : "
         + window.location.origin + "/";
 
@@ -2552,12 +2663,34 @@ function showWinnerOverlay(color) {
     });
 }
 
+let lastWinnerCoinReward = null;
+const LOCAL_BO3_KEY = "ludo_local_bo3";
+function createLocalSeriesState(enabled) {
+    const on = Boolean(enabled);
+    return {
+        enabled: on,
+        bestOf: on ? 3 : 1,
+        targetWins: on ? 2 : 1,
+        round: 1,
+        wins: {},
+        winnerColor: null,
+        lastRecordedRound: 0
+    };
+}
+let localSeriesState = createLocalSeriesState(false);
+
 function hideWinnerOverlay() {
     if (!winnerOverlay) return;
     clearTimeout(winnerOverlayTimer);
     winnerOverlayTimer = null;
     clearTimeout(confettiCleanupTimer);
     confettiCleanupTimer = null;
+    lastWinnerCoinReward = null;
+    const coinsNoteEl = document.getElementById("winnerCoinsNote");
+    if (coinsNoteEl) {
+        coinsNoteEl.hidden = true;
+        coinsNoteEl.textContent = "";
+    }
     const confettiEl = document.getElementById("winnerConfetti");
     if (confettiEl) confettiEl.replaceChildren();
     winnerOverlay.classList.remove("show");
@@ -2597,7 +2730,8 @@ if (shareResultBtn) {
    19. NOUVELLE PARTIE
    ============================================================ */
 
-function recommencerPartie() {
+function recommencerPartie(options) {
+    const advanceSeries = Boolean(options && options.advanceSeries === true);
     /* 1. On invalide immédiatement tout ce qui tournait encore. */
     partieId += 1;
     annulerBot();
@@ -2608,6 +2742,17 @@ function recommencerPartie() {
     clearTimeout(bonusTimer);
     if (toast) toast.classList.remove("show");
 
+    if (localSeriesState && localSeriesState.enabled) {
+        if (advanceSeries && !localSeriesState.winnerColor) {
+            localSeriesState.round = (localSeriesState.round || 1) + 1;
+            localSeriesState.lastRecordedRound = 0;
+        } else {
+            localSeriesState = createLocalSeriesState(true);
+        }
+    } else if (typeof localSeriesToggle !== "undefined" && localSeriesToggle && localSeriesToggle.checked) {
+        localSeriesState = createLocalSeriesState(true);
+    }
+
     hideWinnerOverlay();
     hideBonusBadge();
     resetMatchStats();
@@ -2616,6 +2761,7 @@ function recommencerPartie() {
         gameState.currentPlayerIndex = gameState.activePlayers.indexOf(selectedPlayerColor);
     }
     demarrerNouveauMatch();
+    if (typeof renderSeriesStatusUI === "function") renderSeriesStatusUI();
 
     syncDisplayedDie(1, { isReset: true, updateLastBadge: true });
     if (window.LudoBoard3D && window.LudoBoard3D.isReady()) {
@@ -2770,10 +2916,18 @@ function showHomeScreen() {
     if (gameScreen) gameScreen.classList.remove("active-screen");
     if (homeScreen) homeScreen.classList.add("active-screen");
     setActiveNav("navHome");
+    if (window.LudoBoard3D && typeof window.LudoBoard3D.isReady === "function"
+        && window.LudoBoard3D.isReady() && typeof window.LudoBoard3D.dispose === "function") {
+        window.LudoBoard3D.dispose();
+    }
     window.scrollTo({ top: 0, behavior: "instant" });
 }
 
 function revenirAccueilDepuisPartie() {
+    if (!estPartieLocale() && estSpectateurEnLigne()) {
+        quitterPartieEnLigne();
+        return;
+    }
     if (gameScreen && gameScreen.classList.contains("active-screen")
         && gameState && !gameState.winner
         && !sauvegarderPartieLocalePourReprise()) return;
@@ -2792,12 +2946,15 @@ function showGameScreen(modeId) {
         MATCH_CONFIG.gameMode = "local";
         if (restartButton) restartButton.hidden = false;
         if (newGameButton) newGameButton.hidden = false;
+        if (typeof actualiserEmoteBar === "function") actualiserEmoteBar();
         recommencerPartie();
     } else {
         MATCH_CONFIG.gameMode = "online";
         if (restartButton) restartButton.hidden = true;
         if (newGameButton) newGameButton.hidden = true;
+        if (typeof actualiserEmoteBar === "function") actualiserEmoteBar();
     }
+    if (typeof initBoard3DIfNeeded === "function") initBoard3DIfNeeded();
     window.scrollTo({ top: 0, behavior: "instant" });
 }
 
@@ -2900,6 +3057,13 @@ function refreshShopThumbnails() {
 }
 
 function equiperSkinSelection(selection, skin, shopStatusEl) {
+    if (typeof isSkinUnlockedForUser === "function") {
+        const ret = readRetentionState();
+        if (!isSkinUnlockedForUser(selection.skinId, ret, isCreatorVerified)) {
+            if (shopStatusEl) shopStatusEl.textContent = "Ce skin doit d'abord être débloqué.";
+            return false;
+        }
+    }
     try {
         localStorage.setItem(EQUIPPED_SKIN_KEY, JSON.stringify(selection));
     } catch (error) {
@@ -2912,7 +3076,7 @@ function equiperSkinSelection(selection, skin, shopStatusEl) {
     equippedSkinSelection = selection;
     skinStorageWarning = null;
     if (typeof markSkinTested === "function") markSkinTested(selection.skinId);
-    if (shopStatusEl) shopStatusEl.textContent = skin.name + " équipé pour tes parties locales.";
+    if (shopStatusEl) shopStatusEl.textContent = skin.name + " équipé pour tes parties.";
     appliquerSkinsPlateau();
     renderTokens();
     renderShop();
@@ -2927,9 +3091,15 @@ function updateShopInspector() {
         shopInspectedSkinId,
         shopInspectedSkinId === "flag" ? shopFlagSelection : null
     );
+    const retState = typeof readRetentionState === "function" ? readRetentionState() : null;
     const isFounderExclusive = skin.exclusive === "founder";
-    const isLocked = Boolean(isFounderExclusive && !isCreatorVerified);
-    const isEquipped = !isLocked
+    const isFounderLocked = Boolean(isFounderExclusive && !isCreatorVerified);
+    const isUnlocked = typeof isSkinUnlockedForUser === "function" && retState
+        ? isSkinUnlockedForUser(selection.skinId, retState, isCreatorVerified)
+        : !isFounderLocked;
+    const coinPrice = typeof getSkinCoinPrice === "function" ? getSkinCoinPrice(selection.skinId) : 0;
+    const isCoinLocked = !isFounderExclusive && !isUnlocked && Number.isFinite(coinPrice) && coinPrice > 0;
+    const isEquipped = isUnlocked && !isFounderLocked
         && equippedSkinSelection.skinId === selection.skinId
         && equippedSkinSelection.skinFlag === selection.skinFlag;
 
@@ -2949,9 +3119,21 @@ function updateShopInspector() {
         rarEl.textContent = skin.rarity || "Classique";
     }
     if (equipBtn) {
-        equipBtn.textContent = isLocked ? "Réservé Fondateur" : (isEquipped ? "Équipé ✓" : "Équiper");
-        equipBtn.disabled = isEquipped || isLocked;
-        equipBtn.classList.toggle("is-locked", isLocked);
+        if (isFounderLocked) {
+            equipBtn.textContent = "Réservé Fondateur";
+            equipBtn.disabled = true;
+        } else if (isCoinLocked) {
+            equipBtn.textContent = "Débloquer · " + coinPrice + " 🪙";
+            equipBtn.disabled = false;
+        } else if (isEquipped) {
+            equipBtn.textContent = "Équipé ✓";
+            equipBtn.disabled = true;
+        } else {
+            equipBtn.textContent = "Équiper";
+            equipBtn.disabled = false;
+        }
+        equipBtn.classList.toggle("is-locked", isFounderLocked);
+        equipBtn.classList.toggle("is-coin-locked", isCoinLocked);
         equipBtn.setAttribute("aria-pressed", String(isEquipped));
     }
     if (colorBar) {
@@ -2985,11 +3167,17 @@ function updateShopInspector() {
     }
 }
 
-function creerCarteSkin(skinId, skin) {
+function creerCarteSkin(skinId, skin, retState) {
     const selection = sanitizeSkinSelection(skinId, skinId === "flag" ? shopFlagSelection : null);
     const isFounderExclusive = skin && skin.exclusive === "founder";
-    const isLocked = Boolean(isFounderExclusive && !isCreatorVerified);
-    const isEquipped = !isLocked
+    const isFounderLocked = Boolean(isFounderExclusive && !isCreatorVerified);
+    const isUnlocked = typeof isSkinUnlockedForUser === "function" && retState
+        ? isSkinUnlockedForUser(selection.skinId, retState, isCreatorVerified)
+        : !isFounderLocked;
+    const coinPrice = typeof getSkinCoinPrice === "function" ? getSkinCoinPrice(selection.skinId) : 0;
+    const isCoinLocked = !isFounderExclusive && !isUnlocked && Number.isFinite(coinPrice) && coinPrice > 0;
+    const isLocked = isFounderLocked || isCoinLocked;
+    const isEquipped = isUnlocked && !isFounderLocked
         && equippedSkinSelection.skinId === selection.skinId
         && equippedSkinSelection.skinFlag === selection.skinFlag;
     const isSelected = shopInspectedSkinId === selection.skinId;
@@ -3002,7 +3190,7 @@ function creerCarteSkin(skinId, skin) {
         + (isLocked ? " is-locked" : "");
     card.dataset.skin = selection.skinId;
     card.setAttribute("aria-pressed", String(isSelected));
-    card.setAttribute("aria-label", skin.name + (isEquipped ? " (équipé)" : (isLocked ? " (réservé Fondateur)" : "")));
+    card.setAttribute("aria-label", skin.name + (isEquipped ? " (équipé)" : (isFounderLocked ? " (réservé Fondateur)" : (isCoinLocked ? " (" + coinPrice + " pièces)" : ""))));
 
     const swatch = document.createElement("span");
     swatch.className = "shop-armory-swatch";
@@ -3029,12 +3217,18 @@ function creerCarteSkin(skinId, skin) {
         check.textContent = "✓";
         check.setAttribute("aria-hidden", "true");
         swatch.appendChild(check);
-    } else if (isLocked) {
+    } else if (isFounderLocked) {
         const lock = document.createElement("span");
         lock.className = "shop-armory-lock";
         lock.textContent = "👑";
         lock.setAttribute("aria-hidden", "true");
         swatch.appendChild(lock);
+    } else if (isCoinLocked) {
+        const priceBadge = document.createElement("span");
+        priceBadge.className = "shop-armory-price";
+        priceBadge.textContent = coinPrice + " 🪙";
+        priceBadge.setAttribute("aria-hidden", "true");
+        swatch.appendChild(priceBadge);
     }
 
     const label = document.createElement("span");
@@ -3060,12 +3254,14 @@ function renderShop() {
     if (!SKIN_CATALOG[shopInspectedSkinId]) {
         shopInspectedSkinId = equippedSkinSelection.skinId || "classic";
     }
+    const retState = typeof readRetentionState === "function" ? readRetentionState() : null;
     skinsGrid.replaceChildren();
     Object.entries(SKIN_CATALOG).forEach(([skinId, skin]) => {
-        skinsGrid.appendChild(creerCarteSkin(skinId, skin));
+        skinsGrid.appendChild(creerCarteSkin(skinId, skin, retState));
     });
     skinsGrid.dataset.previewColor = shopPreviewColor;
     if (shopSkinCount) shopSkinCount.textContent = Object.keys(SKIN_CATALOG).length + " skins";
+    if (typeof updateCoinsAndGiftUi === "function") updateCoinsAndGiftUi();
     updateShopInspector();
 }
 
@@ -3147,10 +3343,6 @@ if (rankingModal) rankingModal.addEventListener("click", function (event) {
     if (event.target === rankingModal) fermerClassement();
 });
 if (saveRankingPseudoBtn) saveRankingPseudoBtn.addEventListener("click", enregistrerPseudoClassement);
-document.addEventListener("keydown", function (event) {
-    if (event.key === "Escape" && rankingModal && !rankingModal.hidden) fermerClassement();
-    if (event.key === "Escape" && settingsModal && !settingsModal.hidden) fermerParametresAudio();
-});
 if (navEvents)        navEvents.addEventListener("click", () => comingSoon("Les événements"));
 if (navShop)          navShop.addEventListener("click", ouvrirBoutique);
 if (closeShopBtn)     closeShopBtn.addEventListener("click", fermerBoutique);
@@ -3183,6 +3375,7 @@ if (shopCarouselPrevEl) shopCarouselPrevEl.addEventListener("click", () => scrol
 if (shopCarouselNextEl) shopCarouselNextEl.addEventListener("click", () => scrollShopCarousel(1));
 const shopTestAnimBtnEl = document.getElementById("shopTestAnimBtn");
 if (shopTestAnimBtnEl) shopTestAnimBtnEl.addEventListener("click", function () {
+    if (typeof markSkinTested === "function") markSkinTested(shopInspectedSkinId);
     if (window.LudoShop3D && typeof window.LudoShop3D.testAnim === "function") {
         window.LudoShop3D.testAnim();
     } else {
@@ -3193,18 +3386,32 @@ const shopEquipBtnEl = document.getElementById("shopEquipBtn");
 if (shopEquipBtnEl) shopEquipBtnEl.addEventListener("click", function () {
     const skin = SKIN_CATALOG[shopInspectedSkinId];
     if (!skin) return;
-    const isLocked = Boolean(skin.exclusive === "founder" && !isCreatorVerified);
-    if (isLocked) return;
+    const isFounderLocked = Boolean(skin.exclusive === "founder" && !isCreatorVerified);
+    if (isFounderLocked) return;
     const selection = sanitizeSkinSelection(
         shopInspectedSkinId,
         shopInspectedSkinId === "flag" ? shopFlagSelection : null
     );
+    const retState = readRetentionState();
+    if (!isSkinUnlockedForUser(selection.skinId, retState, isCreatorVerified)) {
+        const res = unlockSkinWithCoins(retState, selection.skinId, { isCreator: isCreatorVerified });
+        if (!res.ok) {
+            if (res.error === "INSUFFICIENT_COINS") {
+                const msg = "Il te manque " + res.missing + " 🪙 — joue une partie ou réclame le cadeau du jour !";
+                if (shopStatus) shopStatus.textContent = msg;
+                showToast(msg);
+            }
+            return;
+        }
+        writeRetentionState(retState);
+        jouerSonAudio("playCoinClaim");
+        showToast("Skin débloqué : " + skin.name + " !");
+        equiperSkinSelection(selection, skin, shopStatus);
+        if (shopStatus) shopStatus.textContent = skin.name + " débloqué et équipé !";
+        return;
+    }
     equiperSkinSelection(selection, skin, shopStatus);
 });
-document.addEventListener("keydown", function (event) {
-    if (event.key === "Escape" && shopModal && !shopModal.hidden) fermerBoutique();
-});
-if (navProfile)       navProfile.addEventListener("click", () => comingSoon("Le profil"));
 if (navNotifications) navNotifications.addEventListener("click", () => comingSoon("Les notifications"));
 
 modeButtons.forEach(button => button.addEventListener("click", function () {
@@ -3238,7 +3445,8 @@ if (playAgainButton)   playAgainButton.addEventListener("click", function () {
         demanderRevancheEnLigne();
         return;
     }
-    recommencerPartie();
+    const shouldAdvance = Boolean(localSeriesState && localSeriesState.enabled && !localSeriesState.winnerColor && gameState && gameState.winner);
+    recommencerPartie({ advanceSeries: shouldAdvance });
 });
 if (backToHomeFromWin) backToHomeFromWin.addEventListener("click", function () {
     hideWinnerOverlay();
@@ -3295,7 +3503,6 @@ if (ambientEnabledToggle && gameAudio) ambientEnabledToggle.addEventListener("ch
     gameAudio.toggleAmbient(ambientEnabledToggle.checked);
     actualiserCommandesAudio();
 });
-if (helpButton)     helpButton.addEventListener("click", () => comingSoon("L'aide"));
 
 
 /* ============================================================
@@ -4590,25 +4797,6 @@ function runEngineTests() {
 
 
 /* ============================================================
-   23. INITIALISATION
-   ============================================================ */
-
-recommencerPartie();
-runEngineTests();
-runBotTests();
-
-console.log("LUDO — règles actives :");
-console.log("  • sortie de base uniquement avec un 6");
-console.log("  • un 6 donne un lancer supplémentaire");
-console.log("  • une capture donne un lancer supplémentaire");
-console.log("  • un pion amené à l'arrivée donne un lancer supplémentaire");
-console.log("  • 8 cases sûres : 4 étoiles + 4 cases de départ colorées");
-console.log("  • 2 pions de même couleur = blocage infranchissable");
-console.log("  • trois 6 d'affilée : le tour passe, AUCUN pion perdu, AUCUN coup annulé");
-console.log("  • arrivée au nombre exact, victoire avec 4 pions arrivés");
-
-
-/* ============================================================
    24. MULTIJOUEUR EN LIGNE (Phase 7.7)
    ============================================================ */
 
@@ -4627,7 +4815,17 @@ const joinRoomBtn           = document.getElementById("joinRoomBtn");
 const onlineRoomCodeDisplay = document.getElementById("onlineRoomCodeDisplay");
 const copyRoomCodeBtn       = document.getElementById("copyRoomCodeBtn");
 const copyInviteLinkBtn     = document.getElementById("copyInviteLinkBtn");
+const copySpectatorLinkBtn  = document.getElementById("copySpectatorLinkBtn");
 const shareInviteLinkBtn    = document.getElementById("shareInviteLinkBtn");
+const localSeriesToggle     = document.getElementById("localSeriesToggle");
+const onlineSeriesToggle    = document.getElementById("onlineSeriesToggle");
+const onlineSeriesRow       = document.getElementById("onlineSeriesRow");
+const onlineSeriesHint      = document.getElementById("onlineSeriesHint");
+const onlineSpectatorsLine  = document.getElementById("onlineSpectatorsLine");
+const spectatorBadge        = document.getElementById("spectatorBadge");
+const spectatorCountPill    = document.getElementById("spectatorCountPill");
+const seriesStatusPill      = document.getElementById("seriesStatusPill");
+const tableSeriesPill       = document.getElementById("tableSeriesPill");
 const rematchStatus         = document.getElementById("rematchStatus");
 const onlinePlayersCount    = document.getElementById("onlinePlayersCount");
 const onlinePlayersList     = document.getElementById("onlinePlayersList");
@@ -4681,6 +4879,9 @@ const onlineSession = {
     socket: null,
     status: "idle",
     players: [],
+    role: "player",
+    spectatorCount: 0,
+    series: null,
     warmup: false,
     waitingPlayerArrived: false,
     unreadMessages: 0,
@@ -4696,6 +4897,115 @@ const onlineSession = {
 
 let onlineTurnTimerInterval = null;
 const TURN_TIMER_URGENT_MS = 8000;
+
+function estSpectateurEnLigne() {
+    return Boolean(onlineSession && onlineSession.active && !estPartieLocale() && onlineSession.role === "spectator");
+}
+
+function obtenirSerieActive() {
+    if (!estPartieLocale()) {
+        return (onlineSession && onlineSession.series && onlineSession.series.enabled) ? onlineSession.series : null;
+    }
+    return (localSeriesState && localSeriesState.enabled) ? localSeriesState : null;
+}
+
+function enregistrerVictoireSerieLocale(winnerColor) {
+    if (!localSeriesState || !localSeriesState.enabled || !winnerColor) return;
+    if (localSeriesState.lastRecordedRound === localSeriesState.round) return;
+    if (!localSeriesState.wins || typeof localSeriesState.wins !== "object") localSeriesState.wins = {};
+    const next = (Number(localSeriesState.wins[winnerColor]) || 0) + 1;
+    localSeriesState.wins[winnerColor] = next;
+    localSeriesState.lastRecordedRound = localSeriesState.round;
+    if (next >= (localSeriesState.targetWins || 2)) {
+        localSeriesState.winnerColor = winnerColor;
+    }
+}
+
+function buildSeriesPillContent(targetEl, series, compact) {
+    if (!targetEl) return;
+    if (!series || !series.enabled) {
+        targetEl.hidden = true;
+        targetEl.replaceChildren();
+        return;
+    }
+    targetEl.replaceChildren();
+    const label = document.createElement("span");
+    label.textContent = (compact ? "M" : "Manche ") + (series.round || 1) + "/" + (series.bestOf || 3);
+    targetEl.appendChild(label);
+
+    const dotsWrap = document.createElement("span");
+    dotsWrap.className = "series-dot-group";
+    const activeColors = (gameState && Array.isArray(gameState.activePlayers))
+        ? gameState.activePlayers
+        : (onlineSession.players.length ? onlineSession.players.map(p => p.color) : Object.keys(series.wins || {}));
+    const targetWins = series.targetWins || 2;
+    activeColors.forEach(color => {
+        const won = Number((series.wins && series.wins[color]) || 0);
+        for (let i = 0; i < targetWins; i++) {
+            const dot = document.createElement("span");
+            dot.className = "series-score-dot " + (i < won ? ("filled " + color) : "");
+            dotsWrap.appendChild(dot);
+        }
+    });
+    targetEl.appendChild(dotsWrap);
+    targetEl.hidden = false;
+}
+
+function renderSeriesStatusUI() {
+    const series = obtenirSerieActive();
+    buildSeriesPillContent(seriesStatusPill, series, false);
+    buildSeriesPillContent(tableSeriesPill, estPartieLocale() ? series : null, true);
+}
+
+function renderSpectatorUI() {
+    const isSpec = estSpectateurEnLigne();
+    const count = Math.max(0, Number(onlineSession && onlineSession.spectatorCount) || 0);
+    const inOnlineGame = Boolean(onlineSession && onlineSession.active && !estPartieLocale());
+    if (document.body && document.body.classList) {
+        document.body.classList.toggle("is-spectator-mode", isSpec);
+    }
+    if (spectatorBadge) spectatorBadge.hidden = !isSpec;
+    if (spectatorCountPill) {
+        spectatorCountPill.textContent = "👁 " + count;
+        spectatorCountPill.hidden = !(inOnlineGame && (count > 0 || isSpec));
+    }
+    if (onlineSpectatorsLine) {
+        onlineSpectatorsLine.textContent = "👁 " + count;
+        onlineSpectatorsLine.hidden = count <= 0;
+    }
+}
+
+try {
+    if (localSeriesToggle) {
+        const savedBo3 = localStorage.getItem(LOCAL_BO3_KEY) === "1";
+        localSeriesToggle.checked = savedBo3;
+        localSeriesState = createLocalSeriesState(savedBo3);
+        localSeriesToggle.addEventListener("change", function () {
+            const enabled = Boolean(localSeriesToggle.checked);
+            localSeriesState = createLocalSeriesState(enabled);
+            try { localStorage.setItem(LOCAL_BO3_KEY, enabled ? "1" : "0"); } catch (_) {}
+            renderSeriesStatusUI();
+        });
+    }
+} catch (_) {}
+
+/* ============================================================
+   23. INITIALISATION
+   ============================================================ */
+
+recommencerPartie();
+runEngineTests();
+runBotTests();
+
+console.log("LUDO — règles actives :");
+console.log("  • sortie de base uniquement avec un 6");
+console.log("  • un 6 donne un lancer supplémentaire");
+console.log("  • une capture donne un lancer supplémentaire");
+console.log("  • un pion amené à l'arrivée donne un lancer supplémentaire");
+console.log("  • 8 cases sûres : 4 étoiles + 4 cases de départ colorées");
+console.log("  • 2 pions de même couleur = blocage infranchissable");
+console.log("  • trois 6 d'affilée : le tour passe, AUCUN pion perdu, AUCUN coup annulé");
+console.log("  • arrivée au nombre exact, victoire avec 4 pions arrivés");
 
 function clearOnlineTurnTimer() {
     onlineSession.turnDeadlineAt = null;
@@ -4802,7 +5112,7 @@ function actualiserWaitingRoomPill() {
 }
 
 function actualiserChatToggle() {
-    const enabled = onlineSession.active;
+    const enabled = onlineSession.active && !estSpectateurEnLigne();
     if (onlineChatToggle) onlineChatToggle.hidden = !enabled;
     if (!enabled && onlineChatPanel) onlineChatPanel.hidden = true;
     if (onlineChatToggle) {
@@ -4936,7 +5246,7 @@ function ouvrirLobbyEnLigne() {
     onlineLobbyModal.hidden = false;
     onlineLobbyModal.setAttribute("aria-hidden", "false");
     if (typeof window.io !== "function") {
-        setLobbyStatus("Serveur multijoueur indisponible (ouvre le jeu via http://localhost:3001 pour jouer en ligne).", true);
+        setLobbyStatus("Serveur multijoueur indisponible (ouvre le jeu via " + window.location.origin + " pour jouer en ligne).", true);
     } else {
         setLobbyStatus("");
     }
@@ -4948,16 +5258,18 @@ function clearRoomParamFromUrl() {
     if (!window.history || typeof window.history.replaceState !== "function") return;
     try {
         const url = new URL(window.location.href);
-        if (!url.searchParams.has("room")) return;
+        if (!url.searchParams.has("room") && !url.searchParams.has("watch")) return;
         url.searchParams.delete("room");
+        url.searchParams.delete("watch");
         const nextUrl = url.pathname + (url.search ? url.search : "") + (url.hash || "");
         window.history.replaceState({}, document.title, nextUrl);
     } catch (_) {}
 }
 
-function construireLienInvitation(roomId) {
+function construireLienInvitation(roomId, options) {
     if (!roomId) return "";
-    return window.location.origin + "/?room=" + encodeURIComponent(String(roomId).trim().toUpperCase());
+    const base = window.location.origin + "/?room=" + encodeURIComponent(String(roomId).trim().toUpperCase());
+    return (options && options.watch) ? (base + "&watch=1") : base;
 }
 
 function actualiserUiRevanche() {
@@ -4965,6 +5277,18 @@ function actualiserUiRevanche() {
     const rankedResultCard = document.getElementById("rankedResultCard");
     const rankedPlayAgainBtn = document.getElementById("rankedPlayAgainBtn");
     const rankedViewLeaderboardBtn = document.getElementById("rankedViewLeaderboardBtn");
+
+    if (!estPartieLocale() && estSpectateurEnLigne()) {
+        playAgainButton.hidden = true;
+        if (rankedResultCard) rankedResultCard.hidden = true;
+        if (rankedPlayAgainBtn) rankedPlayAgainBtn.hidden = true;
+        if (rankedViewLeaderboardBtn) rankedViewLeaderboardBtn.hidden = true;
+        if (rematchStatus) {
+            rematchStatus.hidden = false;
+            rematchStatus.textContent = "Mode spectateur — en attente de la décision des joueurs.";
+        }
+        return;
+    }
 
     if (!estPartieLocale() && onlineSession.isRanked) {
         playAgainButton.hidden = true;
@@ -4985,9 +5309,14 @@ function actualiserUiRevanche() {
     if (rankedPlayAgainBtn) rankedPlayAgainBtn.hidden = true;
     if (rankedViewLeaderboardBtn) rankedViewLeaderboardBtn.hidden = true;
 
+    const activeSeries = obtenirSerieActive();
+    const isNextRound = Boolean(activeSeries && activeSeries.enabled && !activeSeries.winnerColor);
+    const isNewSeries = Boolean(activeSeries && activeSeries.enabled && activeSeries.winnerColor);
+    const actionLabel = isNewSeries ? "Nouvelle série" : (isNextRound ? "Manche suivante" : "Revanche");
+
     if (estPartieLocale()) {
         playAgainButton.disabled = false;
-        playAgainButton.textContent = "Revanche";
+        playAgainButton.textContent = actionLabel;
         if (rematchStatus) {
             rematchStatus.hidden = true;
             rematchStatus.textContent = "";
@@ -5005,11 +5334,11 @@ function actualiserUiRevanche() {
         }
     } else {
         playAgainButton.disabled = false;
-        playAgainButton.textContent = "Revanche";
+        playAgainButton.textContent = actionLabel;
         if (rematchStatus) {
             if (ready > 0) {
                 rematchStatus.hidden = false;
-                rematchStatus.textContent = ready + "/" + total + " prêt(s) pour une revanche !";
+                rematchStatus.textContent = ready + "/" + total + " prêt(s) pour " + (isNewSeries ? "une nouvelle série" : (isNextRound ? "la manche suivante" : "une revanche")) + " !";
             } else {
                 rematchStatus.hidden = true;
                 rematchStatus.textContent = "";
@@ -5020,6 +5349,7 @@ function actualiserUiRevanche() {
 
 function demanderRevancheEnLigne() {
     if (!onlineSession.socket || !onlineSession.roomId || !onlineSession.active) return;
+    if (estSpectateurEnLigne()) return;
     if (onlineSession.rematchRequested) return;
     onlineSession.rematchRequested = true;
     actualiserUiRevanche();
@@ -5095,7 +5425,22 @@ function renderOnlineLobby() {
     }
 
     const me = onlineSession.players.find(p => p.color === onlineSession.myColor);
-    onlineSession.isHost = Boolean(me && me.isHost);
+    onlineSession.isHost = Boolean(me && me.isHost && onlineSession.role !== "spectator");
+
+    if (onlineSeriesRow && onlineSeriesToggle) {
+        const seriesOn = Boolean(onlineSession.series && onlineSession.series.enabled);
+        onlineSeriesToggle.checked = seriesOn;
+        const canEditSeries = onlineSession.isHost && onlineSession.status === "waiting" && !onlineSession.isRanked;
+        onlineSeriesToggle.disabled = !canEditSeries;
+        onlineSeriesRow.hidden = Boolean(onlineSession.isRanked);
+        onlineSeriesRow.classList.toggle("is-disabled", !canEditSeries);
+        if (onlineSeriesHint) {
+            onlineSeriesHint.textContent = canEditSeries
+                ? "Premier à 2 manches gagnées"
+                : (seriesOn ? "Activé par l'hôte (2 manches)" : "Désactivé par l'hôte");
+        }
+    }
+    renderSpectatorUI();
 
     if (startOnlineGameBtn) {
         startOnlineGameBtn.hidden = !onlineSession.isHost;
@@ -5150,9 +5495,12 @@ function arreterAttenteServeur() {
     setServerWakeVisible(false);
 }
 
-function assurerSocketEnLigne() {
+function assurerSocketEnLigne(options = {}) {
+    const quiet = Boolean(options && options.quiet);
     if (typeof window.io !== "function") {
-        setLobbyStatus("Serveur multijoueur indisponible (http://localhost:3001 requis).", true);
+        if (!quiet) {
+            setLobbyStatus("Serveur multijoueur indisponible — vérifie ta connexion au serveur.", true);
+        }
         return null;
     }
     if (onlineSession.socket && onlineSession.socket.connected) {
@@ -5160,14 +5508,20 @@ function assurerSocketEnLigne() {
         return onlineSession.socket;
     }
     if (onlineSession.socket) {
-        demarrerAttenteServeur();
+        if (!quiet) demarrerAttenteServeur();
         onlineSession.socket.connect();
         return onlineSession.socket;
     }
 
     const socket = window.io();
     onlineSession.socket = socket;
-    demarrerAttenteServeur();
+    if (!quiet) demarrerAttenteServeur();
+
+    socket.on("ONLINE_COUNT", (payload) => {
+        if (payload && Number.isFinite(Number(payload.count)) && typeof updateOnlineCountBadge === "function") {
+            updateOnlineCountBadge(Number(payload.count));
+        }
+    });
 
     socket.on("connect", () => {
         arreterAttenteServeur();
@@ -5240,7 +5594,7 @@ function assurerSocketEnLigne() {
         }
         if (payload.player) {
             showToast(payload.player.name + " s'est déconnecté.");
-            addHistoryEntry(payload.player.color, "<strong>" + escapeHtml(payload.player.name) + "</strong> déconnecté");
+            addHistoryEntry(payload.player.color, "<strong>" + sanitizeDisplayName(payload.player.name) + "</strong> déconnecté");
         }
         if (onlineSession.active) updatePlayerPanel();
     });
@@ -5253,7 +5607,7 @@ function assurerSocketEnLigne() {
         }
         if (payload.player) {
             showToast(payload.player.name + " s'est reconnecté.");
-            addHistoryEntry(payload.player.color, "<strong>" + escapeHtml(payload.player.name) + "</strong> reconnecté");
+            addHistoryEntry(payload.player.color, "<strong>" + sanitizeDisplayName(payload.player.name) + "</strong> reconnecté");
         }
         if (onlineSession.active) updatePlayerPanel();
     });
@@ -5278,11 +5632,41 @@ function assurerSocketEnLigne() {
         else setLobbyStatus("Cette salle a expiré après 5 minutes d'inactivité.", true);
     });
 
+    socket.on("SPECTATOR_COUNT_UPDATE", (payload) => {
+        if (!payload || payload.roomId !== onlineSession.roomId) return;
+        onlineSession.spectatorCount = Math.max(0, Number(payload.spectatorCount) || 0);
+        if (payload.room && payload.room.series !== undefined) {
+            onlineSession.series = payload.room.series;
+        }
+        renderSpectatorUI();
+    });
+
+    socket.on("ROOM_UPDATED", (room) => {
+        if (!room || room.roomId !== onlineSession.roomId) return;
+        onlineSession.players = room.players || onlineSession.players;
+        if (room.series !== undefined) onlineSession.series = room.series;
+        if (room.spectatorCount !== undefined) onlineSession.spectatorCount = Math.max(0, Number(room.spectatorCount) || 0);
+        actualiserRosterSkins(onlineSession.players);
+        renderOnlineLobby();
+        renderSeriesStatusUI();
+        renderSpectatorUI();
+    });
+
+    socket.on("SERIES_FINISHED", (payload) => {
+        if (!payload || payload.roomId !== onlineSession.roomId) return;
+        if (payload.series) onlineSession.series = payload.series;
+        renderSeriesStatusUI();
+        if (typeof actualiserUiRevanche === "function") actualiserUiRevanche();
+    });
+
     socket.on("GAME_STARTED", (payload) => {
         if (!payload || !payload.room || payload.room.roomId !== onlineSession.roomId) return;
         onlineSession.rematchRequested = false;
         onlineSession.rematchReadyCount = 0;
         onlineSession.rematchTotalCount = 0;
+        if (payload.series !== undefined) onlineSession.series = payload.series;
+        else if (payload.room && payload.room.series !== undefined) onlineSession.series = payload.room.series;
+        if (payload.spectatorCount !== undefined) onlineSession.spectatorCount = Math.max(0, Number(payload.spectatorCount) || 0);
         demarrerInterfaceEnLigne(payload.room, payload.state);
         applyOnlineTurnTimer(
             payload.turnDeadlineAt || (payload.room && payload.room.turnDeadlineAt) || null,
@@ -5306,9 +5690,15 @@ function assurerSocketEnLigne() {
 
     socket.on("STATE_RESYNC_AFTER_RECONNECT", (payload) => {
         if (!payload || payload.roomId !== onlineSession.roomId) return;
-        if (payload.you) onlineSession.myColor = payload.you.color;
+        if (payload.role) onlineSession.role = payload.role;
+        if (payload.you) {
+            onlineSession.myColor = payload.you.role === "spectator" ? null : payload.you.color;
+            if (payload.you.role === "spectator") onlineSession.role = "spectator";
+        }
         if (payload.room) {
             onlineSession.players = payload.room.players || [];
+            if (payload.room.series !== undefined) onlineSession.series = payload.room.series;
+            if (payload.room.spectatorCount !== undefined) onlineSession.spectatorCount = Math.max(0, Number(payload.room.spectatorCount) || 0);
             actualiserRosterSkins(onlineSession.players);
         }
         if (payload.status === "playing" && payload.state) {
@@ -5332,6 +5722,7 @@ function assurerSocketEnLigne() {
 
     socket.on("GAME_MOVE_RESULT", (payload) => {
         if (!payload || payload.roomId !== onlineSession.roomId || !onlineSession.active) return;
+        if (payload.series !== undefined) onlineSession.series = payload.series;
         applyOnlineTurnTimer(payload.turnDeadlineAt || null, payload.turnDurationMs || 30000);
         appliquerResultatMoveServeur(payload);
     });
@@ -5353,6 +5744,13 @@ function assurerSocketEnLigne() {
     socket.on("GAME_CHAT_MESSAGE", (payload) => {
         if (!payload || payload.roomId !== onlineSession.roomId || !onlineSession.active) return;
         ajouterMessageChat(payload);
+    });
+
+    socket.on("GAME_EMOTE", (payload) => {
+        if (!payload || payload.roomId !== onlineSession.roomId || !onlineSession.active) return;
+        if (typeof afficherEmoteEnJeu === "function") {
+            afficherEmoteEnJeu(payload);
+        }
     });
 
     socket.on("RANKED_QUEUE_STATUS", (payload) => {
@@ -5410,6 +5808,7 @@ function demarrerInterfaceEnLigne(room, serverState) {
     actualiserWaitingRoomPill();
     fermerChatEnLigne();
     actualiserChatToggle();
+    if (typeof actualiserEmoteBar === "function") actualiserEmoteBar();
 
     gameState = createInitialState();
     synchroniserEtatDepuisMoteur(serverState);
@@ -5423,10 +5822,17 @@ function demarrerInterfaceEnLigne(room, serverState) {
 
     onlineSession.isRanked = Boolean(room && room.isRanked);
     onlineSession.rankedMatchId = (room && room.rankedMatchId) || null;
+    if (room && room.series !== undefined) onlineSession.series = room.series;
+    if (room && room.spectatorCount !== undefined) onlineSession.spectatorCount = Math.max(0, Number(room.spectatorCount) || 0);
     if (room && room.isRanked && room.roomId) onlineSession.roomId = room.roomId;
     if (gameModeLabel) {
-        gameModeLabel.textContent = (onlineSession.isRanked ? "1v1 Classé · " : "Multijoueur · Salle ") + onlineSession.roomId;
+        const prefix = estSpectateurEnLigne()
+            ? "Spectateur · Salle "
+            : (onlineSession.isRanked ? "1v1 Classé · " : "Multijoueur · Salle ");
+        gameModeLabel.textContent = prefix + onlineSession.roomId;
     }
+    renderSpectatorUI();
+    renderSeriesStatusUI();
     syncDisplayedDie(gameState.diceValue || 1, {
         isReset: !gameState.diceValue,
         updateLastBadge: true,
@@ -5550,33 +5956,49 @@ function envoyerMoveEnLigne(tokenIndex, targetPosition) {
     });
 }
 
-function rejoindreSalle(roomId) {
+function rejoindreSalle(roomId, options) {
     const socket = assurerSocketEnLigne();
     if (!socket) return;
     const normalizedRoomId = String(roomId || "").trim().toUpperCase();
+    const watch = Boolean(options && options.watch === true);
     const name = sanitizeDisplayName((onlinePlayerNameInput && onlinePlayerNameInput.value) || getPlayerDisplayName());
     if (!normalizedRoomId) {
         setLobbyStatus("Entre un code de salle.", true);
         return;
     }
 
-    setLobbyStatus("Connexion à la salle…");
+    setLobbyStatus(watch ? "Connexion en mode spectateur…" : "Connexion à la salle…");
     socket.emit("ROOM_JOIN", {
         roomId: normalizedRoomId,
         clientId: onlineSession.clientId,
         name: name,
+        watch: watch,
+        allowSpectator: true,
         skinId: equippedSkinSelection.skinId,
         skinFlag: equippedSkinSelection.skinFlag,
         creatorProof: playerProfile.creatorProof || undefined
     }, (res) => {
         if (!res || !res.ok) {
-            setLobbyStatus("Impossible de rejoindre : " + (res && res.error ? res.error : "erreur"), true);
+            const err = res && res.error ? res.error : "erreur";
+            const msg = err === "ROOM_NOT_FOUND"
+                ? "Salle introuvable. Vérifie le code."
+                : (err === "INVALID_ROOM_CODE"
+                    ? "Code de salle invalide (ex. LUDO-A7K29)."
+                    : (err === "ROOM_FULL"
+                        ? "Salle complète."
+                        : (err === "ROOM_NOT_JOINABLE"
+                            ? "Cette partie n'est plus accessible."
+                            : ("Impossible de rejoindre : " + err))));
+            setLobbyStatus(msg, true);
             return;
         }
         onlineSession.roomId = res.room.roomId;
         if (res.you && res.you.playerToken) onlineSession.playerToken = res.you.playerToken;
-        onlineSession.myColor = res.you.color;
+        onlineSession.role = res.role === "spectator" ? "spectator" : "player";
+        onlineSession.myColor = onlineSession.role === "spectator" ? null : (res.you ? res.you.color : null);
         onlineSession.players = res.room.players || [];
+        onlineSession.series = res.room.series || null;
+        onlineSession.spectatorCount = Math.max(0, Number(res.room.spectatorCount) || 0);
         syncCreatorFromRoomPlayers(onlineSession.players);
         actualiserRosterSkins(onlineSession.players);
         onlineSession.status = res.room.status || "waiting";
@@ -5585,6 +6007,19 @@ function rejoindreSalle(roomId) {
         sauvegarderSessionEnLigne(name);
         viderChatEnLigne();
         clearRoomParamFromUrl();
+        renderSpectatorUI();
+        renderSeriesStatusUI();
+        if (onlineSession.role === "spectator") {
+            if (res.room.status === "playing" && res.state) {
+                demarrerInterfaceEnLigne(res.room, res.state);
+                applyOnlineTurnTimer(res.turnDeadlineAt || null, res.turnDurationMs || 30000);
+                showToast("Mode spectateur activé (lecture seule).");
+                return;
+            }
+            setLobbyStatus("Mode spectateur activé — en attente du lancement.");
+            renderOnlineLobby();
+            return;
+        }
         setLobbyStatus("Salle rejointe !");
         renderOnlineLobby();
     });
@@ -5695,6 +6130,9 @@ function quitterPartieEnLigne() {
     onlineSession.myColor = null;
     onlineSession.isHost = false;
     onlineSession.status = "idle";
+    onlineSession.role = "player";
+    onlineSession.spectatorCount = 0;
+    onlineSession.series = null;
     onlineSession.players = [];
     onlineSession.warmup = false;
     onlineSession.waitingPlayerArrived = false;
@@ -5707,12 +6145,15 @@ function quitterPartieEnLigne() {
     onlineSession.rankedResult = null;
     clearOnlineTurnTimer();
     actualiserUiRevanche();
+    renderSpectatorUI();
+    renderSeriesStatusUI();
     skinOnlineGame = false;
     actualiserRosterSkins([]);
     MATCH_CONFIG.gameMode = "local";
     actualiserWaitingRoomPill();
     fermerChatEnLigne();
     actualiserChatToggle();
+    if (typeof actualiserEmoteBar === "function") actualiserEmoteBar();
     if (restartButton) restartButton.hidden = false;
     if (newGameButton) newGameButton.hidden = false;
     showHomeScreen();
@@ -5726,9 +6167,6 @@ if (startWarmupGameBtn) startWarmupGameBtn.addEventListener("click", demarrerPar
 if (waitingRoomPill) waitingRoomPill.addEventListener("click", ouvrirLobbyEnLigne);
 if (onlineChatToggle) onlineChatToggle.addEventListener("click", basculerChatEnLigne);
 if (closeOnlineChatBtn) closeOnlineChatBtn.addEventListener("click", fermerChatEnLigne);
-document.addEventListener("keydown", function (event) {
-    if (event.key === "Escape" && onlineChatPanel && !onlineChatPanel.hidden) fermerChatEnLigne();
-});
 if (onlineChatForm) onlineChatForm.addEventListener("submit", function (event) {
     event.preventDefault();
     const text = onlineChatInput ? onlineChatInput.value.trim() : "";
@@ -5828,6 +6266,53 @@ if (copyInviteLinkBtn) {
     });
 }
 
+let copySpectatorLinkTimer = null;
+if (copySpectatorLinkBtn) {
+    copySpectatorLinkBtn.addEventListener("click", function () {
+        if (!onlineSession.roomId) return;
+        const watchUrl = construireLienInvitation(onlineSession.roomId, { watch: true });
+        const showCopied = () => {
+            copySpectatorLinkBtn.textContent = "Lien copié ✓";
+            copySpectatorLinkBtn.classList.add("is-copied");
+            clearTimeout(copySpectatorLinkTimer);
+            copySpectatorLinkTimer = setTimeout(() => {
+                copySpectatorLinkBtn.textContent = "Lien spectateur";
+                copySpectatorLinkBtn.classList.remove("is-copied");
+            }, 2000);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(watchUrl)
+                .then(showCopied)
+                .catch(() => showToast(watchUrl));
+        } else {
+            showToast(watchUrl);
+        }
+    });
+}
+
+if (onlineSeriesToggle) {
+    onlineSeriesToggle.addEventListener("change", function () {
+        if (!onlineSession.socket || !onlineSession.roomId || !onlineSession.isHost || onlineSession.status !== "waiting") {
+            onlineSeriesToggle.checked = Boolean(onlineSession.series && onlineSession.series.enabled);
+            return;
+        }
+        const desired = Boolean(onlineSeriesToggle.checked);
+        onlineSession.socket.emit("ROOM_SET_SERIES", {
+            roomId: onlineSession.roomId,
+            clientId: onlineSession.clientId,
+            enabled: desired
+        }, (res) => {
+            if (!res || !res.ok) {
+                onlineSeriesToggle.checked = !desired;
+                setLobbyStatus("Impossible de modifier le format : " + (res && res.error ? res.error : "erreur"), true);
+                return;
+            }
+            onlineSession.series = res.series || null;
+            renderSeriesStatusUI();
+        });
+    });
+}
+
 if (shareInviteLinkBtn) {
     const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
     shareInviteLinkBtn.hidden = !canShare;
@@ -5848,7 +6333,9 @@ if (shareInviteLinkBtn) {
 
 (function verifierInvitationUrl() {
     if (typeof window.URLSearchParams !== "function") return;
-    const rawCode = new URLSearchParams(window.location.search).get("room");
+    const params = new URLSearchParams(window.location.search);
+    const rawCode = params.get("room");
+    const wantsWatch = params.get("watch") === "1";
     if (!rawCode) return;
     const code = rawCode.trim().toUpperCase();
     if (!/^[A-Z0-9-]{4,12}$/.test(code)) {
@@ -5857,6 +6344,11 @@ if (shareInviteLinkBtn) {
     }
     ouvrirLobbyEnLigne();
     if (joinRoomCodeInput) joinRoomCodeInput.value = code;
+    if (wantsWatch) {
+        setLobbyStatus("Ouverture en mode spectateur pour " + code + "…");
+        rejoindreSalle(code, { watch: true });
+        return;
+    }
     setLobbyStatus("Invitation reçue pour la salle " + code);
     if (joinRoomBtn) {
         setTimeout(() => {
@@ -5964,6 +6456,51 @@ function populateProfileCountrySelect(selectEl) {
         selectEl.appendChild(opt);
     });
 }
+
+const RETENTION_STORAGE_KEY = "monludo_retention_v1";
+const MATCH_HISTORY_MAX = 10;
+const BADGE_DEFINITIONS = Object.freeze([
+    { id: "first_win",      icon: "🏆", title: "Première Victoire", desc: "Gagner 1 partie" },
+    { id: "hunter",         icon: "🎯", title: "Chasseur",          desc: "5 captures au total" },
+    { id: "lucky_hand",     icon: "🎲", title: "Main Chanceuse",    desc: "3× six en une partie" },
+    { id: "streak_3",       icon: "🔥", title: "Série ×3",          desc: "3 victoires d'affilée" },
+    { id: "ranked_active",  icon: "⚔️", title: "Classé Actif",      desc: "1 match 1v1 classé" },
+    { id: "champion_gold",  icon: "🥇", title: "Champion Or",       desc: "Palier Or ou +" },
+    { id: "traveler",       icon: "🌍", title: "Voyageur",          desc: "Jouer avec Drapeau" },
+    { id: "collector",      icon: "🎨", title: "Collectionneur",    desc: "3 skins essayés" },
+    { id: "founder",        icon: "👑", title: "Fondateur",         desc: "Créateur vérifié", founderOnly: true }
+]);
+
+const GOLD_OR_HIGHER_TIERS = new Set(["Or", "Platine", "Diamant", "Maître", "Grand Maître", "Légende"]);
+let lastRecordedRetentionPartieKey = null;
+
+const DAILY_GIFT_COINS = 50;
+const COIN_REWARDS = Object.freeze({
+    PARTICIPATION: 15,
+    VICTORY_LOCAL: 40,
+    VICTORY_RANKED: 60,
+    PER_CAPTURE: 10,
+    STREAK_STEP: 5,
+    STREAK_MAX_BONUS: 25
+});
+
+const DAILY_CHALLENGE_POOL = Object.freeze({
+    captures: Object.freeze([
+        Object.freeze({ id: "captures_2", type: "captures", target: 2, reward: 30, title: "Chasseur du jour", desc: "Faire 2 captures" }),
+        Object.freeze({ id: "captures_3", type: "captures", target: 3, reward: 40, title: "Attaque rapide",   desc: "Faire 3 captures" })
+    ]),
+    sixes: Object.freeze([
+        Object.freeze({ id: "sixes_2", type: "sixes", target: 2, reward: 20, title: "Coup de dé",     desc: "Obtenir 2 fois un 6" }),
+        Object.freeze({ id: "sixes_3", type: "sixes", target: 3, reward: 30, title: "Main chanceuse", desc: "Obtenir 3 fois un 6" })
+    ]),
+    results: Object.freeze([
+        Object.freeze({ id: "matches_2", type: "matches", target: 2, reward: 35, title: "Endurant",          desc: "Terminer 2 parties" }),
+        Object.freeze({ id: "wins_1",    type: "wins",    target: 1, reward: 40, title: "Vainqueur du jour", desc: "Remporter 1 partie" })
+    ])
+});
+
+let emoteCooldownUntil = 0;
+let emoteCooldownTimer = null;
 
 function renderProfileLiveDraft() {
     const draft = profileDraft || playerProfile;
@@ -6879,9 +7416,6 @@ function setProfileModalMode(mode) {
     if (rankingTabGlobal) rankingTabGlobal.addEventListener("click", () => setRankingTab("global"));
     if (rankingTabLocal) rankingTabLocal.addEventListener("click", () => setRankingTab("local"));
     if (refreshLeaderboardBtn) refreshLeaderboardBtn.addEventListener("click", loadGlobalLeaderboard);
-    document.addEventListener("keydown", (event) => {
-        if (event.key === "Escape" && rankedModal && !rankedModal.hidden) closeRankedModal();
-    });
 
     // Hooks exposés pour les événements Socket.io
     window.setRankingTab = setRankingTab;
@@ -6982,23 +7516,6 @@ function setProfileModalMode(mode) {
    & RACCOURCIS CLAVIER BUREAU (Espace, 1–4, Échap)
    ============================================================ */
 
-const RETENTION_STORAGE_KEY = "monludo_retention_v1";
-const MATCH_HISTORY_MAX = 10;
-const BADGE_DEFINITIONS = Object.freeze([
-    { id: "first_win",      icon: "🏆", title: "Première Victoire", desc: "Gagner 1 partie" },
-    { id: "hunter",         icon: "🎯", title: "Chasseur",          desc: "5 captures au total" },
-    { id: "lucky_hand",     icon: "🎲", title: "Main Chanceuse",    desc: "3× six en une partie" },
-    { id: "streak_3",       icon: "🔥", title: "Série ×3",          desc: "3 victoires d'affilée" },
-    { id: "ranked_active",  icon: "⚔️", title: "Classé Actif",      desc: "1 match 1v1 classé" },
-    { id: "champion_gold",  icon: "🥇", title: "Champion Or",       desc: "Palier Or ou +" },
-    { id: "traveler",       icon: "🌍", title: "Voyageur",          desc: "Jouer avec Drapeau" },
-    { id: "collector",      icon: "🎨", title: "Collectionneur",    desc: "3 skins essayés" },
-    { id: "founder",        icon: "👑", title: "Fondateur",         desc: "Créateur vérifié", founderOnly: true }
-]);
-
-const GOLD_OR_HIGHER_TIERS = new Set(["Or", "Platine", "Diamant", "Maître", "Grand Maître", "Légende"]);
-let lastRecordedRetentionPartieKey = null;
-
 function getLocalDateKey(ts = Date.now()) {
     const d = new Date(ts);
     const y = d.getFullYear();
@@ -7016,7 +7533,22 @@ function getPreviousDateKey(dateKey) {
 }
 
 function createDefaultRetentionState() {
+    const equippedId = (typeof equippedSkinSelection !== "undefined" && equippedSkinSelection && equippedSkinSelection.skinId)
+        ? equippedSkinSelection.skinId
+        : "classic";
+    const initialUnlocked = ["classic", "flag"];
+    if (equippedId && equippedId !== "founder" && !initialUnlocked.includes(equippedId)) {
+        initialUnlocked.push(equippedId);
+    }
+    const today = getLocalDateKey();
     return {
+        coins: 0,
+        unlockedSkins: initialUnlocked,
+        dailyGiftLastDate: "",
+        dailyChallenges: {
+            date: today,
+            items: generateDailyChallengesForDate(today)
+        },
         testedSkins: [],
         lifetimeCaptures: 0,
         bestSixesInMatch: 0,
@@ -7028,14 +7560,172 @@ function createDefaultRetentionState() {
     };
 }
 
+function generateDailyChallengesForDate(dateKey) {
+    const str = String(dateKey || getLocalDateKey());
+    let seed = 0;
+    for (let i = 0; i < str.length; i++) {
+        seed = ((seed * 31) + str.charCodeAt(i)) >>> 0;
+    }
+    const cap = DAILY_CHALLENGE_POOL.captures[seed % DAILY_CHALLENGE_POOL.captures.length];
+    const six = DAILY_CHALLENGE_POOL.sixes[(seed >> 2) % DAILY_CHALLENGE_POOL.sixes.length];
+    const res = DAILY_CHALLENGE_POOL.results[(seed >> 4) % DAILY_CHALLENGE_POOL.results.length];
+    return [cap, six, res].map(tpl => ({
+        id: tpl.id,
+        type: tpl.type,
+        title: tpl.title,
+        desc: tpl.desc,
+        target: tpl.target,
+        reward: tpl.reward,
+        progress: 0,
+        claimed: false
+    }));
+}
+window.generateDailyChallengesForDate = generateDailyChallengesForDate;
+
+function normalizeDailyChallengesState(raw, todayKey = getLocalDateKey()) {
+    if (!raw || typeof raw !== "object" || raw.date !== todayKey || !Array.isArray(raw.items) || raw.items.length !== 3) {
+        return {
+            date: todayKey,
+            items: generateDailyChallengesForDate(todayKey)
+        };
+    }
+    const templates = generateDailyChallengesForDate(todayKey);
+    return {
+        date: todayKey,
+        items: templates.map((tpl, idx) => {
+            const saved = raw.items[idx] && raw.items[idx].id === tpl.id ? raw.items[idx] : null;
+            const progress = saved ? Math.max(0, Math.min(tpl.target, Math.floor(Number(saved.progress) || 0))) : 0;
+            const claimed = Boolean(saved && saved.claimed && progress >= tpl.target);
+            return { ...tpl, progress, claimed };
+        })
+    };
+}
+
+function calculateMatchCoinReward({ isWin = false, isRanked = false, captures = 0, dailyStreak = 0 } = {}) {
+    const participation = COIN_REWARDS.PARTICIPATION;
+    const victory = isWin ? (isRanked ? COIN_REWARDS.VICTORY_RANKED : COIN_REWARDS.VICTORY_LOCAL) : 0;
+    const safeCaptures = Math.max(0, Math.floor(Number(captures) || 0));
+    const capturesBonus = safeCaptures * COIN_REWARDS.PER_CAPTURE;
+    const safeStreak = Math.max(0, Math.floor(Number(dailyStreak) || 0));
+    const streakBonus = safeStreak >= 2
+        ? Math.min(COIN_REWARDS.STREAK_MAX_BONUS, (safeStreak - 1) * COIN_REWARDS.STREAK_STEP)
+        : 0;
+    return {
+        participation,
+        victory,
+        capturesBonus,
+        streakBonus,
+        total: participation + victory + capturesBonus + streakBonus
+    };
+}
+window.calculateMatchCoinReward = calculateMatchCoinReward;
+
+function applyMatchToDailyChallenges(challengesState, dateKey, matchInfo = {}) {
+    const normalized = normalizeDailyChallengesState(challengesState, dateKey);
+    const captures = Math.max(0, Math.floor(Number(matchInfo.captures) || 0));
+    const sixes = Math.max(0, Math.floor(Number(matchInfo.sixes) || 0));
+    const isWin = Boolean(matchInfo.isWin);
+
+    normalized.items = normalized.items.map(item => {
+        let delta = 0;
+        if (item.type === "captures") delta = captures;
+        else if (item.type === "sixes") delta = sixes;
+        else if (item.type === "matches") delta = 1;
+        else if (item.type === "wins") delta = isWin ? 1 : 0;
+        const nextProgress = Math.min(item.target, (Number(item.progress) || 0) + delta);
+        return { ...item, progress: nextProgress };
+    });
+    return normalized;
+}
+window.applyMatchToDailyChallenges = applyMatchToDailyChallenges;
+
+function claimDailyChallengeReward(retState, challengeId, todayKey = getLocalDateKey()) {
+    if (!retState || typeof retState !== "object") return { ok: false, error: "INVALID_STATE" };
+    retState.dailyChallenges = normalizeDailyChallengesState(retState.dailyChallenges, todayKey);
+    const item = retState.dailyChallenges.items.find(c => c.id === challengeId);
+    if (!item) return { ok: false, error: "CHALLENGE_NOT_FOUND" };
+    if (item.claimed) return { ok: false, error: "ALREADY_CLAIMED" };
+    if ((Number(item.progress) || 0) < item.target) return { ok: false, error: "CHALLENGE_INCOMPLETE" };
+
+    item.claimed = true;
+    retState.coins = Math.max(0, Math.floor(Number(retState.coins) || 0)) + item.reward;
+    return { ok: true, reward: item.reward, coins: retState.coins, challengeId: item.id };
+}
+window.claimDailyChallengeReward = claimDailyChallengeReward;
+
+function claimDailyGiftReward(retState, todayKey = getLocalDateKey()) {
+    if (!retState || typeof retState !== "object") return { ok: false, error: "INVALID_STATE" };
+    if (retState.dailyGiftLastDate === todayKey) {
+        return { ok: false, error: "ALREADY_CLAIMED_TODAY" };
+    }
+    retState.dailyGiftLastDate = todayKey;
+    retState.coins = Math.max(0, Math.floor(Number(retState.coins) || 0)) + DAILY_GIFT_COINS;
+    return { ok: true, reward: DAILY_GIFT_COINS, coins: retState.coins };
+}
+window.claimDailyGiftReward = claimDailyGiftReward;
+
+function isSkinUnlockedForUser(skinId, retState, isCreator = false) {
+    const cleanId = typeof skinId === "string" ? skinId.trim().toLowerCase() : "";
+    if (!Object.prototype.hasOwnProperty.call(SKIN_CATALOG, cleanId)) return false;
+    if (cleanId === "founder") return Boolean(isCreator);
+    if (cleanId === "classic" || cleanId === "flag") return true;
+    const unlocked = retState && Array.isArray(retState.unlockedSkins) ? retState.unlockedSkins : [];
+    return unlocked.includes(cleanId);
+}
+window.isSkinUnlockedForUser = isSkinUnlockedForUser;
+
+function unlockSkinWithCoins(retState, skinId, options = {}) {
+    if (!retState || typeof retState !== "object") return { ok: false, error: "INVALID_STATE" };
+    const cleanId = typeof skinId === "string" ? skinId.trim().toLowerCase() : "";
+    if (cleanId === "founder") {
+        return { ok: false, error: "FOUNDER_EXCLUSIVE" };
+    }
+    if (!canUnlockSkinWithCoins(cleanId)) {
+        return { ok: false, error: "SKIN_NOT_PURCHASABLE" };
+    }
+    if (!Array.isArray(retState.unlockedSkins)) {
+        retState.unlockedSkins = ["classic", "flag"];
+    }
+    if (retState.unlockedSkins.includes(cleanId)) {
+        return { ok: false, error: "ALREADY_UNLOCKED" };
+    }
+    const price = getSkinCoinPrice(cleanId);
+    const currentCoins = Math.max(0, Math.floor(Number(retState.coins) || 0));
+    if (currentCoins < price) {
+        return { ok: false, error: "INSUFFICIENT_COINS", missing: price - currentCoins, price };
+    }
+    retState.coins = currentCoins - price;
+    retState.unlockedSkins.push(cleanId);
+    return { ok: true, skinId: cleanId, price, coins: retState.coins, isCreator: Boolean(options.isCreator) };
+}
+window.unlockSkinWithCoins = unlockSkinWithCoins;
+
 function readRetentionState() {
     const fallback = createDefaultRetentionState();
+    const today = getLocalDateKey();
     try {
         const raw = localStorage.getItem(RETENTION_STORAGE_KEY);
         if (!raw) return fallback;
         const parsed = JSON.parse(raw);
         if (!parsed || typeof parsed !== "object") return fallback;
+        const unlockedSet = new Set(["classic", "flag"]);
+        if (Array.isArray(parsed.unlockedSkins)) {
+            parsed.unlockedSkins.forEach(s => {
+                if (typeof s === "string" && s !== "founder" && Object.prototype.hasOwnProperty.call(SKIN_CATALOG, s)) {
+                    unlockedSet.add(s);
+                }
+            });
+        }
+        if (typeof equippedSkinSelection !== "undefined" && equippedSkinSelection && equippedSkinSelection.skinId
+            && equippedSkinSelection.skinId !== "founder"
+            && Object.prototype.hasOwnProperty.call(SKIN_CATALOG, equippedSkinSelection.skinId)) {
+            unlockedSet.add(equippedSkinSelection.skinId);
+        }
         return {
+            coins: Math.max(0, Math.min(999999, Math.floor(Number(parsed.coins) || 0))),
+            unlockedSkins: Array.from(unlockedSet),
+            dailyGiftLastDate: typeof parsed.dailyGiftLastDate === "string" ? parsed.dailyGiftLastDate : "",
+            dailyChallenges: normalizeDailyChallengesState(parsed.dailyChallenges, today),
             testedSkins: Array.isArray(parsed.testedSkins) ? parsed.testedSkins.filter(s => typeof s === "string").slice(0, 24) : [],
             lifetimeCaptures: Math.max(0, Number(parsed.lifetimeCaptures) || 0),
             bestSixesInMatch: Math.max(0, Number(parsed.bestSixesInMatch) || 0),
@@ -7085,7 +7775,7 @@ window.computeUnlockedBadges = computeUnlockedBadges;
 function buildBadgeContext(retState) {
     const localStats = lireClassementLocal();
     const rankedProfileEl = document.getElementById("rankedMyElo");
-    const rankedTierEl = document.getElementById("rankedMyTier");
+    const rankedTierEl = document.getElementById("rankedMyTierBadge");
     const parsedElo = rankedProfileEl ? parseInt(rankedProfileEl.textContent, 10) : NaN;
     const onlineResult = onlineSession && onlineSession.rankedResult ? onlineSession.rankedResult : null;
     const elo = onlineResult && Number.isFinite(onlineResult.newElo)
@@ -7184,6 +7874,66 @@ function getCurrentDailyStreakDisplay(retState) {
     return 0;
 }
 
+function getTimeUntilLocalMidnightText() {
+    const now = new Date();
+    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0);
+    const diffMs = Math.max(0, tomorrow.getTime() - now.getTime());
+    const totalMin = Math.floor(diffMs / 60000);
+    const hours = Math.floor(totalMin / 60);
+    const mins = totalMin % 60;
+    return hours + "h " + String(mins).padStart(2, "0") + "m";
+}
+
+function updateCoinsAndGiftUi(retState = readRetentionState()) {
+    const coins = Math.max(0, Math.floor(Number(retState.coins) || 0));
+    const profileCoinsEl = document.getElementById("profileCoinsCount");
+    const shopCoinsEl = document.getElementById("shopCoinsCount");
+    if (profileCoinsEl) profileCoinsEl.textContent = String(coins);
+    if (shopCoinsEl) shopCoinsEl.textContent = String(coins);
+
+    const today = getLocalDateKey();
+    const claimedToday = retState.dailyGiftLastDate === today;
+    const countdown = getTimeUntilLocalMidnightText();
+
+    const profileGiftBtn = document.getElementById("profileDailyGiftBtn");
+    const profileGiftStatus = document.getElementById("profileDailyGiftStatus");
+    if (profileGiftBtn) {
+        profileGiftBtn.disabled = claimedToday;
+        profileGiftBtn.textContent = claimedToday ? "Réclamé ✓" : ("🎁 +" + DAILY_GIFT_COINS + " 🪙");
+    }
+    if (profileGiftStatus) {
+        profileGiftStatus.textContent = claimedToday
+            ? ("Prochain cadeau dans " + countdown)
+            : "Disponible aujourd'hui · 100 % gratuit";
+    }
+
+    const shopGiftBtn = document.getElementById("shopDailyGiftBtn");
+    if (shopGiftBtn) {
+        shopGiftBtn.disabled = claimedToday;
+        shopGiftBtn.classList.toggle("is-claimed", claimedToday);
+        shopGiftBtn.textContent = claimedToday ? ("🎁 " + countdown) : ("🎁 +" + DAILY_GIFT_COINS);
+        shopGiftBtn.title = claimedToday
+            ? ("Prochain cadeau quotidien dans " + countdown)
+            : "Réclamer le cadeau quotidien gratuit (+50 pièces)";
+    }
+}
+
+function handleDailyGiftClick() {
+    const state = readRetentionState();
+    const res = claimDailyGiftReward(state, getLocalDateKey());
+    if (!res.ok) {
+        showToast("Cadeau du jour déjà réclamé — reviens demain !");
+        updateCoinsAndGiftUi(state);
+        return;
+    }
+    writeRetentionState(state);
+    jouerSonAudio("playCoinClaim");
+    showToast("+" + res.reward + " 🪙 Cadeau du jour réclamé !");
+    updateCoinsAndGiftUi(state);
+    renderShop();
+    if (typeof refreshProfileModal === "function") refreshProfileModal();
+}
+
 function formatRelativeDate(ts) {
     const diffSec = Math.max(0, Math.floor((Date.now() - Number(ts || 0)) / 1000));
     if (diffSec < 60) return "À l'instant";
@@ -7224,8 +7974,10 @@ function enregistrerStatsRetentionFinPartie(winnerColor) {
         : { captures: matchStats.captures || 0, sixes: matchStats.sixes || 0 };
 
     const state = readRetentionState();
-    state.lifetimeCaptures = (state.lifetimeCaptures || 0) + (Number(myStats.captures) || 0);
-    state.bestSixesInMatch = Math.max(state.bestSixesInMatch || 0, Number(myStats.sixes) || 0);
+    const capturesCount = Number(myStats.captures) || 0;
+    const sixesCount = Number(myStats.sixes) || 0;
+    state.lifetimeCaptures = (state.lifetimeCaptures || 0) + capturesCount;
+    state.bestSixesInMatch = Math.max(state.bestSixesInMatch || 0, sixesCount);
     if (equippedSkinSelection && equippedSkinSelection.skinId) {
         if (!state.testedSkins.includes(equippedSkinSelection.skinId)) {
             state.testedSkins.push(equippedSkinSelection.skinId);
@@ -7249,6 +8001,21 @@ function enregistrerStatsRetentionFinPartie(winnerColor) {
         state.dailyStreak.lastDate = today;
     }
 
+    const coinReward = calculateMatchCoinReward({
+        isWin,
+        isRanked: Boolean(enLigne && onlineSession.isRanked),
+        captures: capturesCount,
+        dailyStreak: state.dailyStreak.count || 0
+    });
+    state.coins = Math.max(0, Math.min(999999, (Number(state.coins) || 0) + coinReward.total));
+    lastWinnerCoinReward = coinReward;
+
+    state.dailyChallenges = applyMatchToDailyChallenges(state.dailyChallenges, today, {
+        captures: capturesCount,
+        sixes: sixesCount,
+        isWin
+    });
+
     const rankedDelta = (enLigne && onlineSession.isRanked && onlineSession.rankedResult && Number.isFinite(onlineSession.rankedResult.delta))
         ? Number(onlineSession.rankedResult.delta)
         : null;
@@ -7257,7 +8024,7 @@ function enregistrerStatsRetentionFinPartie(winnerColor) {
         mode: getCurrentMatchModeLabel(),
         result: isWin ? "win" : "loss",
         eloDelta: rankedDelta,
-        captures: Number(myStats.captures) || 0,
+        captures: capturesCount,
         ts: Date.now()
     });
     if (state.history.length > MATCH_HISTORY_MAX) {
@@ -7265,6 +8032,7 @@ function enregistrerStatsRetentionFinPartie(winnerColor) {
     }
 
     evaluateAndNotifyBadges(state);
+    updateCoinsAndGiftUi(state);
     if (typeof refreshProfileModal === "function") refreshProfileModal();
 }
 
@@ -7282,12 +8050,82 @@ function enregistrerResultatClasseRetention(payload) {
     if (typeof refreshProfileModal === "function") refreshProfileModal();
 }
 
+function renderProfileChallenges(state) {
+    const listEl = document.getElementById("profileChallengesList");
+    const resetEl = document.getElementById("profileChallengesReset");
+    const today = getLocalDateKey();
+    state.dailyChallenges = normalizeDailyChallengesState(state.dailyChallenges, today);
+    if (resetEl) resetEl.textContent = "Reset dans " + getTimeUntilLocalMidnightText();
+    if (!listEl) return;
+
+    listEl.replaceChildren();
+    state.dailyChallenges.items.forEach(item => {
+        const isDone = (Number(item.progress) || 0) >= item.target;
+        const card = document.createElement("div");
+        card.className = "profile-challenge-card"
+            + (isDone && !item.claimed ? " is-complete" : "")
+            + (item.claimed ? " is-claimed" : "");
+
+        const copy = document.createElement("div");
+        copy.className = "challenge-copy";
+        const topRow = document.createElement("div");
+        topRow.className = "challenge-top-row";
+        const title = document.createElement("span");
+        title.className = "challenge-title";
+        title.textContent = item.desc;
+        const progLabel = document.createElement("span");
+        progLabel.className = "challenge-progress-label";
+        progLabel.textContent = Math.min(item.target, item.progress) + "/" + item.target;
+        topRow.append(title, progLabel);
+
+        const track = document.createElement("div");
+        track.className = "challenge-progress-track";
+        const fill = document.createElement("div");
+        fill.className = "challenge-progress-fill";
+        const pct = item.target > 0 ? Math.min(100, Math.round((item.progress / item.target) * 100)) : 0;
+        fill.style.width = pct + "%";
+        track.appendChild(fill);
+        copy.append(topRow, track);
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "challenge-claim-btn";
+        if (item.claimed) {
+            btn.textContent = "Réclamé ✓";
+            btn.disabled = true;
+        } else if (isDone) {
+            btn.textContent = "Réclamer +" + item.reward;
+            btn.disabled = false;
+            btn.addEventListener("click", () => {
+                const live = readRetentionState();
+                const res = claimDailyChallengeReward(live, item.id, getLocalDateKey());
+                if (res.ok) {
+                    writeRetentionState(live);
+                    jouerSonAudio("playCoinClaim");
+                    showToast("+" + res.reward + " 🪙 Défi accompli !");
+                    updateCoinsAndGiftUi(live);
+                    renderShop();
+                    renderProfileRetentionSections();
+                }
+            });
+        } else {
+            btn.textContent = "+" + item.reward + " 🪙";
+            btn.disabled = true;
+        }
+
+        card.append(copy, btn);
+        listEl.appendChild(card);
+    });
+}
+
 function renderProfileRetentionSections() {
     const state = readRetentionState();
     if (equippedSkinSelection && equippedSkinSelection.skinId && !state.testedSkins.includes(equippedSkinSelection.skinId)) {
         state.testedSkins.push(equippedSkinSelection.skinId);
         writeRetentionState(state);
     }
+    updateCoinsAndGiftUi(state);
+    renderProfileChallenges(state);
     const unlockedSet = new Set(computeUnlockedBadges(buildBadgeContext(state)));
     (state.unlockedBadges || []).forEach(id => {
         if (id !== "founder") unlockedSet.add(id);
@@ -7385,6 +8223,146 @@ function renderProfileRetentionSections() {
     }
 }
 
+/* ============================================================
+   ÉTAPE 5 — EMOTES EN LIGNE, COMPTEUR LIVE & SAISON
+   ============================================================ */
+
+function actualiserEmoteBar() {
+    const bar = document.getElementById("onlineEmoteBar");
+    if (!bar) return;
+    const activeOnline = Boolean(onlineSession && onlineSession.active && !estPartieLocale() && !estSpectateurEnLigne());
+    bar.hidden = !activeOnline;
+}
+
+function envoyerEmoteEnLigne(emoteId) {
+    if (!onlineSession || !onlineSession.active || estPartieLocale() || estSpectateurEnLigne()) return;
+    if (!onlineSession.socket || !onlineSession.roomId || !onlineSession.clientId) return;
+    const now = Date.now();
+    if (now < emoteCooldownUntil) return;
+
+    emoteCooldownUntil = now + 1500;
+    const bar = document.getElementById("onlineEmoteBar");
+    if (bar) {
+        bar.classList.add("is-cooldown");
+        clearTimeout(emoteCooldownTimer);
+        emoteCooldownTimer = setTimeout(() => {
+            if (bar) bar.classList.remove("is-cooldown");
+        }, 1500);
+    }
+
+    onlineSession.socket.emit("GAME_EMOTE", {
+        roomId: onlineSession.roomId,
+        clientId: onlineSession.clientId,
+        emoteId
+    }, () => {});
+}
+
+function afficherEmoteEnJeu(payload) {
+    if (!payload || !payload.emoteId || !payload.senderColor) return;
+    const emoteList = Array.isArray(GAME_EMOTES) ? GAME_EMOTES : [];
+    const def = emoteList.find(e => e.id === payload.emoteId);
+    if (!def) return;
+
+    const color = payload.senderColor;
+    const row = Array.from(playerRows || []).find(r => r.dataset.color === color);
+    if (row) {
+        const oldBubble = row.querySelector(".player-emote-bubble");
+        if (oldBubble) oldBubble.remove();
+        const bubble = document.createElement("span");
+        bubble.className = "player-emote-bubble";
+        bubble.textContent = def.emoji;
+        bubble.setAttribute("aria-hidden", "true");
+        row.appendChild(bubble);
+        row.classList.remove("is-emote-bounce");
+        void row.offsetWidth;
+        row.classList.add("is-emote-bounce");
+        setTimeout(() => {
+            if (bubble.parentNode) bubble.parentNode.removeChild(bubble);
+            row.classList.remove("is-emote-bounce");
+        }, 2000);
+    }
+
+    const boardLayer = document.getElementById("boardEmoteLayer");
+    if (boardLayer && ["red", "green", "blue", "yellow"].includes(color)) {
+        const existing = boardLayer.querySelector('.board-emote-bubble[data-color="' + color + '"]');
+        if (existing) existing.remove();
+        const b = document.createElement("span");
+        b.className = "board-emote-bubble pos-" + color;
+        b.dataset.color = color;
+        b.textContent = def.emoji;
+        boardLayer.appendChild(b);
+        setTimeout(() => {
+            if (b.parentNode) b.parentNode.removeChild(b);
+        }, 2000);
+    }
+
+    jouerSonAudio("playEmote");
+}
+
+function updateOnlineCountBadge(count) {
+    const pill = document.getElementById("homeOnlineCountPill");
+    const text = document.getElementById("homeOnlineCountText");
+    if (!pill || !text) return;
+    const safeCount = Math.max(0, Math.floor(Number(count) || 0));
+    if (safeCount <= 0) {
+        pill.hidden = true;
+        return;
+    }
+    text.textContent = safeCount + " en ligne";
+    pill.hidden = false;
+}
+
+function applySeasonThemeConfig() {
+    const cfg = typeof SEASON_CONFIG === "object" && SEASON_CONFIG ? SEASON_CONFIG : null;
+    const active = (cfg && typeof cfg.active === "string" && cfg.themes && cfg.themes[cfg.active])
+        ? cfg.active
+        : "default";
+    const theme = cfg && cfg.themes ? cfg.themes[active] : null;
+    if (document.body) {
+        document.body.dataset.season = active;
+    }
+    const badge = document.getElementById("homeSeasonBadge");
+    if (badge) {
+        if (active !== "default" && theme && theme.badge) {
+            badge.textContent = theme.badge;
+            badge.hidden = false;
+        } else {
+            badge.hidden = true;
+        }
+    }
+    const sub = document.getElementById("homeConfigSub");
+    if (sub) {
+        sub.textContent = (active !== "default" && theme && theme.subtitle)
+            ? theme.subtitle
+            : "Choisissez votre mode de jeu";
+    }
+}
+
+(function initEtape5Hooks() {
+    applySeasonThemeConfig();
+    updateCoinsAndGiftUi();
+
+    const profileGiftBtn = document.getElementById("profileDailyGiftBtn");
+    const shopGiftBtn = document.getElementById("shopDailyGiftBtn");
+    if (profileGiftBtn) profileGiftBtn.addEventListener("click", handleDailyGiftClick);
+    if (shopGiftBtn) shopGiftBtn.addEventListener("click", handleDailyGiftClick);
+
+    const emoteBar = document.getElementById("onlineEmoteBar");
+    if (emoteBar) {
+        emoteBar.addEventListener("click", (event) => {
+            const btn = event.target.closest("[data-emote-id]");
+            if (!btn) return;
+            envoyerEmoteEnLigne(btn.dataset.emoteId);
+        });
+    }
+
+    if (typeof window.io === "function") {
+        setTimeout(() => {
+            assurerSocketEnLigne({ quiet: true });
+        }, 120);
+    }
+})();
+
 /* Raccourcis clavier bureau : Espace (lancer dé), 1–4 (choisir pion), Échap (fermer modales) */
 function isEditableFocus(target) {
     if (!target) return false;
@@ -7425,7 +8403,7 @@ function closeAnyOpenModal() {
         ["onlineLobbyModal", () => fermerLobbyEnLigne()],
         ["rankingModal", () => fermerClassement()],
         ["rankedModal", () => {
-            const b = document.getElementById("closeRankedBtn");
+            const b = document.getElementById("closeRankedModalBtn");
             if (b) b.click();
             else {
                 const m = document.getElementById("rankedModal");

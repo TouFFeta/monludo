@@ -49,8 +49,23 @@ const ERRORS = {
     GAME_ALREADY_STARTED: "GAME_ALREADY_STARTED",
     GAME_NOT_FINISHED:    "GAME_NOT_FINISHED",
     PLAYER_DISCONNECTED:  "PLAYER_DISCONNECTED",
-    INVALID_PLAYER_TOKEN: "INVALID_PLAYER_TOKEN"
+    INVALID_PLAYER_TOKEN: "INVALID_PLAYER_TOKEN",
+    SPECTATOR_NOT_ALLOWED: "SPECTATOR_NOT_ALLOWED",
+    INVALID_SERIES_CONFIG: "INVALID_SERIES_CONFIG"
 };
+
+function createSeriesState(enabled = false) {
+    const isEnabled = Boolean(enabled);
+    return {
+        enabled: isEnabled,
+        bestOf: isEnabled ? 3 : 1,
+        targetWins: isEnabled ? 2 : 1,
+        round: 1,
+        wins: {},
+        winnerColor: null,
+        lastRecordedRound: 0
+    };
+}
 
 function tokensEqual(expected, provided) {
     if (typeof expected !== "string" || typeof provided !== "string") return false;
@@ -149,19 +164,46 @@ function creerGestionnaireDeRooms(options) {
                     roomId: room.roomId,
                     hostName: host ? host.name : "Hôte",
                     playerCount: room.players.filter(player => player.connected).length,
-                    maxPlayers: MAX_PLAYERS_PER_ROOM
+                    maxPlayers: MAX_PLAYERS_PER_ROOM,
+                    spectatorCount: Array.isArray(room.spectators) ? room.spectators.filter(s => s.connected).length : 0,
+                    seriesBestOf: room.series && room.series.enabled ? 3 : 1
                 };
             });
     }
 
+    function getSpectatorCount(room) {
+        if (!room || !Array.isArray(room.spectators)) return 0;
+        return room.spectators.filter(s => s.connected).length;
+    }
+
+    function isSpectator(room, clientId) {
+        if (!room || !clientId || !Array.isArray(room.spectators)) return false;
+        return room.spectators.some(s => s.clientId === clientId);
+    }
+
+    function getSeriesSnapshot(room) {
+        if (!room || !room.series || !room.series.enabled) return null;
+        return {
+            enabled: true,
+            bestOf: room.series.bestOf || 3,
+            targetWins: room.series.targetWins || 2,
+            round: room.series.round || 1,
+            wins: Object.assign({}, room.series.wins || {}),
+            winnerColor: room.series.winnerColor || null
+        };
+    }
+
     /* Crée une room et y place directement son créateur. */
-    function createRoom(hostClientId, hostName, skinSelection, isCreator = false) {
+    function createRoom(hostClientId, hostName, skinSelection, isCreator = false, options = null) {
         const roomId = genererIdentifiantRoom(id => rooms.has(id));
         const createdAt = clock();
+        const seriesEnabled = Boolean(options && (options.seriesEnabled === true || options.seriesBestOf === 3));
         const room = {
             roomId:    roomId,
             status:    "waiting",
             players:   [],
+            spectators: [],
+            series:    createSeriesState(seriesEnabled),
             gameState: null,
             createdAt: createdAt,
             lastActivityAt: createdAt,
@@ -187,6 +229,8 @@ function creerGestionnaireDeRooms(options) {
             rankedMatchId: rankedMatchId,
             rankedSettled: false,
             players: [],
+            spectators: [],
+            series: createSeriesState(false),
             gameState: null,
             createdAt: createdAt,
             lastActivityAt: createdAt,
@@ -223,10 +267,115 @@ function creerGestionnaireDeRooms(options) {
         return { ok: true, room: room, state: room.gameState, playerRed, playerBlue };
     }
 
-    /* Un second joueur (ou plus) rejoint une room existante. */
-    function joinRoom(roomId, clientId, name, playerToken = null, skinSelection = null, isCreator = false) {
+    function joinAsSpectator(roomId, clientId, name, playerToken = null) {
         const room = getRoom(roomId);
         if (!room) return fail(ERRORS.ROOM_NOT_FOUND);
+        if (!Array.isArray(room.spectators)) room.spectators = [];
+
+        const existingSpectator = room.spectators.find(s => s.clientId === clientId);
+        if (existingSpectator) {
+            if (!tokensEqual(existingSpectator.playerToken, playerToken)) {
+                return fail(ERRORS.INVALID_PLAYER_TOKEN);
+            }
+            existingSpectator.connected = true;
+            if (name) existingSpectator.name = String(name).slice(0, 20);
+            touchRoom(room);
+            return { ok: true, room, spectator: existingSpectator, role: "spectator", reconnected: true };
+        }
+
+        const spectator = {
+            clientId: clientId,
+            socketId: null,
+            playerToken: crypto.randomBytes(24).toString("hex"),
+            name: (typeof name === "string" && name.trim()) ? name.trim().slice(0, 20) : "Spectateur",
+            role: "spectator",
+            connected: true,
+            joinedAt: clock()
+        };
+        room.spectators.push(spectator);
+        touchRoom(room);
+        return { ok: true, room, spectator, role: "spectator", reconnected: false };
+    }
+
+    function leaveSpectator(roomId, clientId) {
+        const room = getRoom(roomId);
+        if (!room) return fail(ERRORS.ROOM_NOT_FOUND);
+        if (!Array.isArray(room.spectators)) return fail(ERRORS.PLAYER_NOT_FOUND);
+        const index = room.spectators.findIndex(s => s.clientId === clientId);
+        if (index === -1) return fail(ERRORS.PLAYER_NOT_FOUND);
+        room.spectators.splice(index, 1);
+        touchRoom(room);
+        return ok(room);
+    }
+
+    function markSpectatorDisconnected(roomId, clientId) {
+        const room = getRoom(roomId);
+        if (!room) return fail(ERRORS.ROOM_NOT_FOUND);
+        if (!Array.isArray(room.spectators)) return fail(ERRORS.PLAYER_NOT_FOUND);
+        const spectator = room.spectators.find(s => s.clientId === clientId);
+        if (!spectator) return fail(ERRORS.PLAYER_NOT_FOUND);
+        spectator.connected = false;
+        spectator.socketId = null;
+        touchRoom(room);
+        return { ok: true, room, spectator };
+    }
+
+    function attacherSpectatorSocket(roomId, clientId, socketId) {
+        const room = getRoom(roomId);
+        if (!room) return fail(ERRORS.ROOM_NOT_FOUND);
+        if (!Array.isArray(room.spectators)) return fail(ERRORS.PLAYER_NOT_FOUND);
+        const spectator = room.spectators.find(s => s.clientId === clientId);
+        if (!spectator) return fail(ERRORS.PLAYER_NOT_FOUND);
+        spectator.socketId = socketId;
+        touchRoom(room);
+        return ok(room);
+    }
+
+    function setSeriesConfig(roomId, clientId, enabled) {
+        const room = getRoom(roomId);
+        if (!room) return fail(ERRORS.ROOM_NOT_FOUND);
+        if (isSpectator(room, clientId)) return fail(ERRORS.SPECTATOR_NOT_ALLOWED);
+        if (room.isRanked) return fail(ERRORS.INVALID_SERIES_CONFIG);
+        if (room.status !== "waiting") return fail(ERRORS.GAME_ALREADY_STARTED);
+        if (room.hostClientId !== clientId) return fail(ERRORS.NOT_ROOM_HOST);
+        room.series = createSeriesState(Boolean(enabled));
+        touchRoom(room);
+        return { ok: true, room, series: getSeriesSnapshot(room) };
+    }
+
+    function recordSeriesWin(room, winnerColor) {
+        if (!room || !room.series || !room.series.enabled || !winnerColor) return null;
+        if (room.series.lastRecordedRound === room.series.round) {
+            return getSeriesSnapshot(room);
+        }
+        if (!room.series.wins || typeof room.series.wins !== "object") room.series.wins = {};
+        const nextWins = (Number(room.series.wins[winnerColor]) || 0) + 1;
+        room.series.wins[winnerColor] = nextWins;
+        room.series.lastRecordedRound = room.series.round;
+        if (nextWins >= (room.series.targetWins || 2)) {
+            room.series.winnerColor = winnerColor;
+        }
+        return getSeriesSnapshot(room);
+    }
+
+    /* Un second joueur (ou plus) rejoint une room existante. */
+    function joinRoom(roomId, clientId, name, playerToken = null, skinSelection = null, isCreator = false, options = null) {
+        const room = getRoom(roomId);
+        if (!room) return fail(ERRORS.ROOM_NOT_FOUND);
+
+        /* Demande explicite du mode spectateur (?room=CODE&watch=1). */
+        if (options && options.watch === true) {
+            const existingPlayer = room.players.find(p => p.clientId === clientId);
+            if (existingPlayer) {
+                if (!tokensEqual(existingPlayer.playerToken, playerToken)) {
+                    return fail(ERRORS.INVALID_PLAYER_TOKEN);
+                }
+                existingPlayer.connected = true;
+                touchRoom(room);
+                return { ok: true, room: room, player: existingPlayer, role: "player", reconnected: true };
+            }
+            return joinAsSpectator(roomId, clientId, name, playerToken);
+        }
 
         /* Un joueur qui revient (même clientId) ne doit jamais être
            dupliqué : c'est une reconnexion, pas une nouvelle entrée.
@@ -240,17 +389,28 @@ function creerGestionnaireDeRooms(options) {
             if (isCreator) dejaPresent.isCreator = true;
             appliquerSkin(dejaPresent, skinSelection);
             touchRoom(room);
-            return { ok: true, room: room, player: dejaPresent, reconnected: true };
+            return { ok: true, room: room, player: dejaPresent, role: "player", reconnected: true };
         }
 
-        if (room.status !== "waiting") return fail(ERRORS.ROOM_NOT_JOINABLE);
+        if (isSpectator(room, clientId)) {
+            return joinAsSpectator(roomId, clientId, name, playerToken);
+        }
+
+        const allowSpectator = Boolean(options && options.allowSpectator === true);
+        if (room.status !== "waiting") {
+            if (allowSpectator) return joinAsSpectator(roomId, clientId, name, playerToken);
+            return fail(ERRORS.ROOM_NOT_JOINABLE);
+        }
 
         const placesPrises = room.players.filter(p => p.connected).length;
-        if (placesPrises >= MAX_PLAYERS_PER_ROOM) return fail(ERRORS.ROOM_FULL);
+        if (placesPrises >= MAX_PLAYERS_PER_ROOM) {
+            if (allowSpectator) return joinAsSpectator(roomId, clientId, name, playerToken);
+            return fail(ERRORS.ROOM_FULL);
+        }
 
         const joueur = ajouterJoueur(room, clientId, name, skinSelection, isCreator);
         touchRoom(room);
-        return { ok: true, room: room, player: joueur, reconnected: false };
+        return { ok: true, room: room, player: joueur, role: "player", reconnected: false };
     }
 
     /* Départ volontaire : le joueur est réellement retiré de la room. */
@@ -286,12 +446,16 @@ function creerGestionnaireDeRooms(options) {
     function startGame(roomId, clientId) {
         const room = getRoom(roomId);
         if (!room) return fail(ERRORS.ROOM_NOT_FOUND);
+        if (isSpectator(room, clientId)) return fail(ERRORS.SPECTATOR_NOT_ALLOWED);
         if (room.status !== "waiting") return fail(ERRORS.GAME_ALREADY_STARTED);
-        if (room.players.length < 2) return fail(ERRORS.NOT_ENOUGH_PLAYERS);
+        if (room.players.filter(p => p.connected).length < 2) return fail(ERRORS.NOT_ENOUGH_PLAYERS);
         if (room.players.length > MAX_PLAYERS_PER_ROOM) return fail(ERRORS.ROOM_FULL);
         if (room.hostClientId !== clientId) return fail(ERRORS.NOT_ROOM_HOST);
         if (room.gameState) return fail(ERRORS.GAME_ALREADY_STARTED);
 
+        if (room.series && room.series.enabled) {
+            room.series = createSeriesState(true);
+        }
         const state = createInitialState(room.players.map(player => player.color));
         room.gameState = state;
         room.status = "playing";
@@ -340,6 +504,7 @@ function creerGestionnaireDeRooms(options) {
     function requestRematch(roomId, clientId) {
         const room = getRoom(roomId);
         if (!room) return fail(ERRORS.ROOM_NOT_FOUND);
+        if (isSpectator(room, clientId)) return fail(ERRORS.SPECTATOR_NOT_ALLOWED);
         const joueur = room.players.find(p => p.clientId === clientId);
         if (!joueur) return fail(ERRORS.PLAYER_NOT_FOUND);
         if (!joueur.connected) return fail(ERRORS.PLAYER_DISCONNECTED);
@@ -359,6 +524,16 @@ function creerGestionnaireDeRooms(options) {
         touchRoom(room);
 
         if (presentPlayers.length >= 2 && room.rematchReady.length >= presentPlayers.length) {
+            let newSeriesStarted = false;
+            if (room.series && room.series.enabled) {
+                if (room.series.winnerColor) {
+                    room.series = createSeriesState(true);
+                    newSeriesStarted = true;
+                } else {
+                    room.series.round = (room.series.round || 1) + 1;
+                    room.series.lastRecordedRound = 0;
+                }
+            }
             const state = createInitialState(presentPlayers.map(p => p.color));
             room.gameState = state;
             room.status = "playing";
@@ -366,8 +541,10 @@ function creerGestionnaireDeRooms(options) {
             return {
                 ok: true,
                 reset: true,
+                newSeriesStarted,
                 room: room,
                 state: state,
+                series: getSeriesSnapshot(room),
                 rematch: {
                     roomId: room.roomId,
                     readyCount: 0,
@@ -381,6 +558,7 @@ function creerGestionnaireDeRooms(options) {
             ok: true,
             reset: false,
             room: room,
+            series: getSeriesSnapshot(room),
             rematch: getRematchSnapshot(room)
         };
     }
@@ -391,19 +569,33 @@ function creerGestionnaireDeRooms(options) {
         if (!room) return fail(ERRORS.ROOM_NOT_FOUND);
 
         const joueur = room.players.find(p => p.clientId === clientId);
-        if (!joueur) return fail(ERRORS.PLAYER_NOT_FOUND);
-
-        if (!tokensEqual(joueur.playerToken, playerToken)) {
-            return fail(ERRORS.INVALID_PLAYER_TOKEN);
+        if (joueur) {
+            if (!tokensEqual(joueur.playerToken, playerToken)) {
+                return fail(ERRORS.INVALID_PLAYER_TOKEN);
+            }
+            joueur.connected = true;
+            joueur.socketId  = newSocketId;
+            joueur.disconnectedAt = null;
+            if (isCreator) joueur.isCreator = true;
+            appliquerSkin(joueur, skinSelection);
+            touchRoom(room);
+            return { ok: true, room: room, player: joueur, role: "player" };
         }
 
-        joueur.connected = true;
-        joueur.socketId  = newSocketId;
-        joueur.disconnectedAt = null;
-        if (isCreator) joueur.isCreator = true;
-        appliquerSkin(joueur, skinSelection);
-        touchRoom(room);
-        return { ok: true, room: room, player: joueur };
+        if (Array.isArray(room.spectators)) {
+            const spectator = room.spectators.find(s => s.clientId === clientId);
+            if (spectator) {
+                if (!tokensEqual(spectator.playerToken, playerToken)) {
+                    return fail(ERRORS.INVALID_PLAYER_TOKEN);
+                }
+                spectator.connected = true;
+                spectator.socketId = newSocketId;
+                touchRoom(room);
+                return { ok: true, room: room, spectator: spectator, role: "spectator" };
+            }
+        }
+
+        return fail(ERRORS.PLAYER_NOT_FOUND);
     }
 
     function setPlayerCreator(roomId, clientId, value) {
@@ -432,6 +624,9 @@ function creerGestionnaireDeRooms(options) {
 
     return {
         createRoom, createRankedRoom, joinRoom, leaveRoom, startGame,
+        joinAsSpectator, leaveSpectator, markSpectatorDisconnected, attacherSpectatorSocket,
+        getSpectatorCount, isSpectator,
+        setSeriesConfig, recordSeriesWin, getSeriesSnapshot,
         markDisconnected, reconnectPlayer, attacherSocket, setPlayerCreator,
         getRematchSnapshot, requestRematch,
         getRoom, toutesLesRooms, listWaitingRooms, expireWaitingRooms,
@@ -444,5 +639,6 @@ module.exports = {
     COLOR_ORDER,
     MAX_PLAYERS_PER_ROOM,
     ROOM_WAITING_TTL_MS,
-    ERRORS
+    ERRORS,
+    createSeriesState
 };

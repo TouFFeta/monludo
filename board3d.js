@@ -2561,6 +2561,9 @@ function createBoard3DEngine() {
     }
     if (renderer) {
       renderer.dispose();
+      try {
+        if (typeof renderer.forceContextLoss === "function") renderer.forceContextLoss();
+      } catch (_) {}
       if (renderer.domElement && renderer.domElement.parentElement) {
         renderer.domElement.parentElement.removeChild(renderer.domElement);
       }

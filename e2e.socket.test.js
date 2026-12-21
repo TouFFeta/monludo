@@ -100,7 +100,9 @@ async function runE2E() {
                 roomId: roomId,
                 hostName: "Alice",
                 playerCount: 1,
-                maxPlayers: 4
+                maxPlayers: 4,
+                spectatorCount: 0,
+                seriesBestOf: 1
             }]);
             assert.strictEqual("clientId" in listRes.rooms[0], false);
             assert.strictEqual("playerToken" in listRes.rooms[0], false);
@@ -487,10 +489,22 @@ async function runE2E() {
                 assert.strictEqual(left.inQueue, false);
                 assert.strictEqual(left.queueSize, 0);
 
+                // 2b. Anti-flood : une relance immédiate sur le même socket est rate-limitée
+                const spamQueue = await emitAck(rk1, "RANKED_QUEUE_JOIN", {
+                    clientId: "rk-same-spam",
+                    playerToken: tokenSame,
+                    pseudo: "SoloUser",
+                    country: "BF"
+                });
+                assert.strictEqual(spamQueue.ok, false);
+                assert.strictEqual(spamQueue.error, "RATE_LIMITED");
+
                 // 3. Deux vrais joueurs distincts -> RANKED_MATCH_FOUND
-                const matchWait1 = waitForEvent(rk1, "RANKED_MATCH_FOUND");
+                const rk1b = await connectClient(url);
+                sockets.push(rk1b);
+                const matchWait1 = waitForEvent(rk1b, "RANKED_MATCH_FOUND");
                 const matchWait2 = waitForEvent(rk2, "RANKED_MATCH_FOUND");
-                const q1 = await emitAck(rk1, "RANKED_QUEUE_JOIN", {
+                const q1 = await emitAck(rk1b, "RANKED_QUEUE_JOIN", {
                     clientId: "rk-e2e-1",
                     playerToken: tokenR1,
                     pseudo: "E2EAlpha",
@@ -516,7 +530,7 @@ async function runE2E() {
                 assert.strictEqual(m1.opponent.tier, "Argent");
 
                 // 4. Abandon volontaire -> RANKED_RESULT autoritaire (+16 / -16)
-                const resWait1 = waitForEvent(rk1, "RANKED_RESULT");
+                const resWait1 = waitForEvent(rk1b, "RANKED_RESULT");
                 const resWait2 = waitForEvent(rk2, "RANKED_RESULT");
                 const leaveRes = await emitAck(rk2, "ROOM_LEAVE", {
                     roomId: m2.roomId,
@@ -570,9 +584,12 @@ async function runE2E() {
             const token = "e2e-profile-token-" + Date.now().toString(36) + "-abcdef0123";
             const tinyPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
             try {
-                // /health renvoie le statut DB sans exposer d'URL
+                // /health renvoie le statut DB sans exposer d'URL + en-têtes HTTP de sécurité
                 const healthRes = await fetch(url + "/health");
                 assert.strictEqual(healthRes.status, 200);
+                assert.strictEqual(healthRes.headers.get("x-content-type-options"), "nosniff");
+                assert.strictEqual(healthRes.headers.get("referrer-policy"), "strict-origin-when-cross-origin");
+                assert.strictEqual(healthRes.headers.get("x-frame-options"), "SAMEORIGIN");
                 const healthJson = await healthRes.json();
                 assert.strictEqual(healthJson.ok, true);
                 assert.strictEqual(healthJson.db, "local-json");
@@ -646,6 +663,249 @@ async function runE2E() {
                     fs.unlinkSync(lbPath);
                 }
             }
+        });
+
+        await check("ONLINE_COUNT live et GAME_EMOTE en partie (liste blanche + anti-spam)", async () => {
+            // Vérifie que ONLINE_COUNT est émis dès la connexion avec un entier >= 1
+            const onlineClient = createClient(url, {
+                transports: ["websocket"],
+                forceNew: true,
+                reconnection: false
+            });
+            sockets.push(onlineClient);
+            const countPayload = await waitForEvent(onlineClient, "ONLINE_COUNT", p => p && Number.isInteger(p.count) && p.count >= 1);
+            assert.ok(countPayload.count >= 1);
+
+            const guestClient = await connectClient(url);
+            sockets.push(guestClient);
+
+            const created = await emitAck(onlineClient, "ROOM_CREATE", {
+                clientId: "emote-host",
+                name: "EmoteHost"
+            });
+            assert.strictEqual(created.ok, true);
+            const roomId = created.room.roomId;
+
+            const joined = await emitAck(guestClient, "ROOM_JOIN", {
+                roomId,
+                clientId: "emote-guest",
+                name: "EmoteGuest"
+            });
+            assert.strictEqual(joined.ok, true);
+
+            const started = await emitAck(onlineClient, "GAME_START", {
+                roomId,
+                clientId: "emote-host"
+            });
+            assert.strictEqual(started.ok, true);
+
+            // Emote invalide / XSS refusée
+            const badEmote = await emitAck(onlineClient, "GAME_EMOTE", {
+                roomId,
+                clientId: "emote-host",
+                emoteId: "<img src=x onerror=alert(1)>"
+            });
+            assert.strictEqual(badEmote.ok, false);
+            assert.strictEqual(badEmote.error, "INVALID_EMOTE");
+
+            // Emote valide diffusée aux membres
+            const waitHostEmote = waitForEvent(guestClient, "GAME_EMOTE", p => p && p.emoteId === "fire");
+            const okEmote = await emitAck(onlineClient, "GAME_EMOTE", {
+                roomId,
+                clientId: "emote-host",
+                emoteId: "fire"
+            });
+            assert.strictEqual(okEmote.ok, true);
+            const broadcastEmote = await waitHostEmote;
+            assert.strictEqual(broadcastEmote.senderColor, "red");
+            assert.strictEqual(broadcastEmote.emoteId, "fire");
+
+            // Anti-spam immédiat (cooldown 1.5s)
+            const spamEmote = await emitAck(onlineClient, "GAME_EMOTE", {
+                roomId,
+                clientId: "emote-host",
+                emoteId: "crown"
+            });
+            assert.strictEqual(spamEmote.ok, false);
+            assert.strictEqual(spamEmote.error, "EMOTE_RATE_LIMITED");
+        });
+
+        await check("Audit : liste blanche statique bloque les fichiers serveur/tests/JSON (404) et sert le front (200)", async () => {
+            const blockedPaths = [
+                "/server.js",
+                "/db.js",
+                "/leaderboardStore.js",
+                "/roomManager.js",
+                "/package.json",
+                "/roomManager.test.js",
+                "/ranked-leaderboard.json",
+                "/online-test.html"
+            ];
+            for (const p of blockedPaths) {
+                const res = await fetch(url + p);
+                assert.strictEqual(res.status, 404, "Attendu 404 pour " + p + ", reçu " + res.status);
+            }
+            const allowedPaths = [
+                "/",
+                "/script.js",
+                "/style.css",
+                "/style-fix.css",
+                "/shared/constants.js",
+                "/manifest.json",
+                "/sw.js"
+            ];
+            for (const p of allowedPaths) {
+                const res = await fetch(url + p);
+                assert.strictEqual(res.status, 200, "Attendu 200 pour " + p + ", reçu " + res.status);
+            }
+        });
+
+        await check("Audit : PUT /api/profile accepte OTHER et bloque la rotation de token par IP (429)", async () => {
+            const { profilePutLimiter, profilePutIpLimiter } = require("./server");
+            profilePutLimiter.reset();
+            profilePutIpLimiter.reset();
+            const lbPath = path.join(__dirname, "ranked-leaderboard.json");
+            const prevLb = fs.existsSync(lbPath) ? fs.readFileSync(lbPath, "utf8") : null;
+            try {
+                // 1. Country "OTHER" doit être accepté (200)
+                const otherRes = await fetch(url + "/api/profile", {
+                    method: "PUT",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "x-player-token": "token-other-country-0001"
+                    },
+                    body: JSON.stringify({ pseudo: "Globe", country: "OTHER" })
+                });
+                assert.strictEqual(otherRes.status, 200);
+                const otherJson = await otherRes.json();
+                assert.strictEqual(otherJson.ok, true);
+                assert.strictEqual(otherJson.profile.country, "OTHER");
+
+                // 2. Rotation de tokens depuis la même IP : 9 de plus passent, la 11e renvoie 429
+                for (let i = 2; i <= 10; i++) {
+                    const r = await fetch(url + "/api/profile", {
+                        method: "PUT",
+                        headers: {
+                            "Content-Type": "application/json",
+                            "x-player-token": "token-rotate-ip-0000000" + String(i).padStart(2, "0")
+                        },
+                        body: JSON.stringify({ pseudo: "Rot" + i, country: "BF" })
+                    });
+                    assert.strictEqual(r.status, 200);
+                }
+                const blockedRes = await fetch(url + "/api/profile", {
+                    method: "PUT",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "x-player-token": "token-rotate-ip-000000099"
+                    },
+                    body: JSON.stringify({ pseudo: "Blocked", country: "BF" })
+                });
+                assert.strictEqual(blockedRes.status, 429);
+                const blockedJson = await blockedRes.json();
+                assert.strictEqual(blockedJson.error, "RATE_LIMITED");
+            } finally {
+                profilePutLimiter.reset();
+                profilePutIpLimiter.reset();
+                if (prevLb !== null) {
+                    fs.writeFileSync(lbPath, prevLb, "utf8");
+                } else if (fs.existsSync(lbPath)) {
+                    fs.unlinkSync(lbPath);
+                }
+            }
+        });
+
+        await check("Audit : ROOM_JOIN et ROOM_RECONNECT rejettent roomId/clientId invalides", async () => {
+            const client = await connectClient(url);
+            sockets.push(client);
+
+            const badJoin = await emitAck(client, "ROOM_JOIN", {
+                roomId: "LUDO-12345",
+                clientId: 999
+            });
+            assert.strictEqual(badJoin.ok, false);
+
+            const badReconnect = await emitAck(client, "ROOM_RECONNECT", {
+                roomId: "bad room!",
+                clientId: "ok-client",
+                playerToken: "tok"
+            });
+            assert.strictEqual(badReconnect.ok, false);
+            assert.strictEqual(badReconnect.error, "INVALID_INPUT");
+        });
+
+        await check("Étape 6 E2E : Mode Spectateur (temps réel, compteur, rejet strict) & Best-of-3", async () => {
+            const host = await connectClient(url);
+            const p2 = await connectClient(url);
+            const spec = await connectClient(url);
+            sockets.push(host, p2, spec);
+
+            const created = await emitAck(host, "ROOM_CREATE", { clientId: "s6-host", name: "Hote6" });
+            assert.strictEqual(created.ok, true);
+            const roomId = created.room.roomId;
+
+            const joined = await emitAck(p2, "ROOM_JOIN", { roomId, clientId: "s6-p2", name: "P2" });
+            assert.strictEqual(joined.ok, true);
+
+            // Active Best-of-3 côté hôte
+            const seriesOn = await emitAck(host, "ROOM_SET_SERIES", { roomId, clientId: "s6-host", enabled: true });
+            assert.strictEqual(seriesOn.ok, true);
+            assert.strictEqual(seriesOn.series.bestOf, 3);
+
+            // Spectateur rejoint avec watch: true et déclenche SPECTATOR_COUNT_UPDATE
+            const specCountP = waitForEvent(host, "SPECTATOR_COUNT_UPDATE");
+            const specJoin = await emitAck(spec, "ROOM_JOIN", {
+                roomId,
+                clientId: "s6-spec",
+                name: "Watcher",
+                watch: true
+            });
+            assert.strictEqual(specJoin.ok, true);
+            assert.strictEqual(specJoin.role, "spectator");
+            assert.strictEqual(specJoin.spectatorCount, 1);
+            assert.strictEqual("spectators" in specJoin.room, false);
+            const countEvt = await specCountP;
+            assert.strictEqual(countEvt.spectatorCount, 1);
+
+            // Spectateur ne peut pas modifier Best-of-3 ni démarrer la partie
+            const specSeries = await emitAck(spec, "ROOM_SET_SERIES", { roomId, clientId: "s6-spec", enabled: false });
+            assert.strictEqual(specSeries.ok, false);
+            assert.strictEqual(specSeries.error, "SPECTATOR_NOT_ALLOWED");
+            const specStart = await emitAck(spec, "GAME_START", { roomId, clientId: "s6-spec" });
+            assert.strictEqual(specStart.ok, false);
+            assert.strictEqual(specStart.error, "SPECTATOR_NOT_ALLOWED");
+
+            // Démarrage + spectateur reçoit GAME_STARTED, GAME_ROLL_RESULT, GAME_EMOTE
+            const specGameStartP = waitForEvent(spec, "GAME_STARTED");
+            const started = await emitAck(host, "GAME_START", { roomId, clientId: "s6-host" });
+            assert.strictEqual(started.ok, true);
+            const specGameStart = await specGameStartP;
+            assert.strictEqual(specGameStart.series.round, 1);
+
+            const specRollP = waitForEvent(spec, "GAME_ROLL_RESULT");
+            const rolled = await emitAck(host, "GAME_ROLL_REQUEST", { roomId, clientId: "s6-host" });
+            assert.strictEqual(rolled.ok, true);
+            const specRoll = await specRollP;
+            assert.strictEqual(specRoll.diceValue, rolled.diceValue);
+
+            const specEmoteP = waitForEvent(spec, "GAME_EMOTE");
+            const emoteAck = await emitAck(host, "GAME_EMOTE", { roomId, clientId: "s6-host", emoteId: "thumbsup" });
+            assert.strictEqual(emoteAck.ok, true);
+            const specEmote = await specEmoteP;
+            assert.strictEqual(specEmote.emoteId, "thumbsup");
+
+            // Rejet strict des actions joueur depuis le spectateur
+            assert.strictEqual((await emitAck(spec, "GAME_ROLL_REQUEST", { roomId, clientId: "s6-spec" })).error, "SPECTATOR_NOT_ALLOWED");
+            assert.strictEqual((await emitAck(spec, "GAME_MOVE_REQUEST", { roomId, clientId: "s6-spec", tokenIndex: 0, targetPosition: 0 })).error, "SPECTATOR_NOT_ALLOWED");
+            assert.strictEqual((await emitAck(spec, "GAME_REMATCH_REQUEST", { roomId, clientId: "s6-spec" })).error, "SPECTATOR_NOT_ALLOWED");
+            assert.strictEqual((await emitAck(spec, "GAME_EMOTE", { roomId, clientId: "s6-spec", emoteId: "wave" })).error, "SPECTATOR_NOT_ALLOWED");
+            assert.strictEqual((await emitAck(spec, "GAME_CHAT_MESSAGE", { roomId, clientId: "s6-spec", text: "hi" })).error, "SPECTATOR_NOT_ALLOWED");
+
+            // Départ spectateur -> compteur revient à 0
+            const countDropP = waitForEvent(host, "SPECTATOR_COUNT_UPDATE");
+            const left = await emitAck(spec, "ROOM_LEAVE", { roomId, clientId: "s6-spec" });
+            assert.strictEqual(left.ok, true);
+            assert.strictEqual((await countDropP).spectatorCount, 0);
         });
 
         console.log("\n✓ " + passed + " tests E2E réussis, 0 échec(s).");

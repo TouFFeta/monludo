@@ -596,7 +596,14 @@ function createLeaderboardStore(options = {}) {
                 Boolean(validatedProfile.isCreator)
             ]
         );
-        return toProfileResponse(rowToRecord(res.rows[0]), null);
+        const savedRec = rowToRecord(res.rows[0]);
+        const rankRes = await db.query(
+            `SELECT COUNT(*)::int + 1 AS rank
+             FROM players
+             WHERE elo > $1 OR (elo = $1 AND wins > $2)`,
+            [savedRec.elo, savedRec.wins]
+        );
+        return toProfileResponse(savedRec, rankRes.rows[0] ? Number(rankRes.rows[0].rank) : null);
     }
 
     async function recordMatchResultAsync({ matchId, winnerId, loserId, winnerMeta = {}, loserMeta = {} }) {

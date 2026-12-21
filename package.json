@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "node server.js",
     "build": "node --check server.js && node --check roomManager.js",
+    "lint": "node --check server.js && node --check roomManager.js && node --check db.js && node --check leaderboardStore.js",
     "start": "node server.js",
     "test": "node roomManager.test.js && node 6d2.audit.test.js && node game.input.test.js && node e2e.socket.test.js"
   },

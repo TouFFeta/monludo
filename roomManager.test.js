@@ -22,7 +22,13 @@ const {
     derivePlayerId
 } = require("./leaderboardStore.js");
 const dbModule = require("./db.js");
-const { sanitizeSkinSelection } = require("./shared/skins.js");
+const { SEASON_CONFIG, GAME_EMOTES } = require("./shared/constants.js");
+const {
+    SKIN_CATALOG,
+    getSkinCoinPrice,
+    canUnlockSkinWithCoins,
+    sanitizeSkinSelection
+} = require("./shared/skins.js");
 const {
     sanitizeRoomForBroadcast,
     versVueClientPartie,
@@ -44,7 +50,12 @@ const {
     handleTurnTimeout,
     createRateLimiter,
     checkChatRateLimit,
+    handleGameEmoteRequest,
+    ALLOWED_EMOTE_IDS,
+    EMOTE_COOLDOWN_MS,
+    ONLINE_COUNT_THROTTLE_MS,
     isValidRoomCode,
+    isValidClientId,
     isValidColor,
     isValidPawnIndex,
     isValidCountry
@@ -127,7 +138,9 @@ testCase("ROOM_LIST renvoie uniquement des informations publiques sur les rooms 
         roomId: room.roomId,
         hostName: "Alice",
         playerCount: 2,
-        maxPlayers: 4
+        maxPlayers: 4,
+        spectatorCount: 0,
+        seriesBestOf: 1
     }]);
 });
 
@@ -2020,7 +2033,604 @@ testCase("Badges : calcul exact des 9 badges (dont Fondateur réservé au créat
     assert.strictEqual(dupSkins.includes("collector"), false);
 });
 
+testCase("Étape 5 — SEASON_CONFIG, GAME_EMOTES et sécurité de déblocage Founder", () => {
+    assert.ok(SEASON_CONFIG && typeof SEASON_CONFIG.active === "string");
+    assert.ok(["default", "winter", "spring", "summer"].includes(SEASON_CONFIG.active));
+    assert.ok(SEASON_CONFIG.themes && SEASON_CONFIG.themes[SEASON_CONFIG.active]);
+
+    assert.strictEqual(Array.isArray(GAME_EMOTES), true);
+    assert.strictEqual(GAME_EMOTES.length, 6);
+    assert.strictEqual(ALLOWED_EMOTE_IDS.size, 6);
+    assert.strictEqual(EMOTE_COOLDOWN_MS, 1500);
+    assert.strictEqual(ONLINE_COUNT_THROTTLE_MS, 5000);
+
+    // Classic et Flag sont gratuits, les skins payants en pièces sont abordables, Founder reste null
+    assert.strictEqual(getSkinCoinPrice("classic"), 0);
+    assert.strictEqual(getSkinCoinPrice("flag"), 0);
+    assert.strictEqual(canUnlockSkinWithCoins("classic"), false);
+    assert.strictEqual(canUnlockSkinWithCoins("flag"), false);
+    assert.strictEqual(canUnlockSkinWithCoins("frost"), true);
+    assert.strictEqual(getSkinCoinPrice("founder"), null);
+    assert.strictEqual(canUnlockSkinWithCoins("founder"), false);
+});
+
+testCase("Étape 5 — GAME_EMOTE applique liste blanche fermée, anti-XSS et rate-limit 1.5s", () => {
+    const gm = creerGestionnaireDeRooms();
+    const created = gm.createRoom("p1", "Alice");
+    const roomId = created.room.roomId;
+    gm.joinRoom(roomId, "p2", "Bob");
+
+    // Refus avant le démarrage de la partie
+    const beforeStart = handleGameEmoteRequest({
+        gestionnaireRooms: gm,
+        roomId,
+        clientId: "p1",
+        emoteId: "thumbsup",
+        rateLimiter: createRateLimiter({ windowMs: 1500, max: 1 }),
+        now: 1000
+    });
+    assert.strictEqual(beforeStart.ok, false);
+    assert.strictEqual(beforeStart.error, "GAME_NOT_STARTED");
+
+    gm.startGame(roomId, "p1");
+    const limiter = createRateLimiter({ windowMs: EMOTE_COOLDOWN_MS, max: 1 });
+    const emitted = [];
+    const emitRoom = (targetRoom, ev, data) => emitted.push({ targetRoom, ev, data });
+
+    // Refus d'un texte libre / XSS / emote inconnue
+    const xssTry = handleGameEmoteRequest({
+        gestionnaireRooms: gm,
+        roomId,
+        clientId: "p1",
+        emoteId: "<script>alert(1)</script>",
+        rateLimiter: limiter,
+        now: 2000,
+        emitRoom
+    });
+    assert.strictEqual(xssTry.ok, false);
+    assert.strictEqual(xssTry.error, "INVALID_EMOTE");
+    assert.strictEqual(emitted.length, 0);
+
+    // Emote autorisée -> diffusée proprement
+    const ok1 = handleGameEmoteRequest({
+        gestionnaireRooms: gm,
+        roomId,
+        clientId: "p1",
+        emoteId: "FIRE",
+        rateLimiter: limiter,
+        now: 2000,
+        emitRoom
+    });
+    assert.strictEqual(ok1.ok, true);
+    assert.strictEqual(ok1.emote.emoteId, "fire");
+    assert.strictEqual(ok1.emote.senderColor, "red");
+    assert.strictEqual(emitted.length, 1);
+
+    // Spam dans la fenêtre 1500ms -> bloqué
+    const spam = handleGameEmoteRequest({
+        gestionnaireRooms: gm,
+        roomId,
+        clientId: "p1",
+        emoteId: "crown",
+        rateLimiter: limiter,
+        now: 2900,
+        emitRoom
+    });
+    assert.strictEqual(spam.ok, false);
+    assert.strictEqual(spam.error, "EMOTE_RATE_LIMITED");
+    assert.strictEqual(emitted.length, 1);
+
+    // Un autre joueur dans la même salle a son propre quota
+    const otherPlayer = handleGameEmoteRequest({
+        gestionnaireRooms: gm,
+        roomId,
+        clientId: "p2",
+        emoteId: "wave",
+        rateLimiter: limiter,
+        now: 2900,
+        emitRoom
+    });
+    assert.strictEqual(otherPlayer.ok, true);
+    assert.strictEqual(otherPlayer.emote.senderColor, "blue");
+    assert.strictEqual(emitted.length, 2);
+
+    // Après 1500ms -> p1 peut renvoyer une emote
+    const afterCooldown = handleGameEmoteRequest({
+        gestionnaireRooms: gm,
+        roomId,
+        clientId: "p1",
+        emoteId: "crown",
+        rateLimiter: limiter,
+        now: 3600,
+        emitRoom
+    });
+    assert.strictEqual(afterCooldown.ok, true);
+    assert.strictEqual(emitted.length, 3);
+});
+
+testCase("Étape 5 — Pièces, Cadeau du jour, 3 Défis quotidiens (anti double-claim) et skins débloquables", () => {
+    const vm = require("vm");
+    const scriptSrc = fs.readFileSync(path.join(__dirname, "script.js"), "utf8");
+
+    function extractBlock(regex, label) {
+        const m = scriptSrc.match(regex);
+        assert.ok(m, label + " introuvable dans script.js");
+        return m[0];
+    }
+
+    const snippets = [
+        extractBlock(/const DAILY_GIFT_COINS = 50;/, "DAILY_GIFT_COINS"),
+        extractBlock(/const COIN_REWARDS = Object\.freeze\(\{[\s\S]*?\}\);/, "COIN_REWARDS"),
+        extractBlock(/const DAILY_CHALLENGE_POOL = Object\.freeze\(\{[\s\S]*?\n\}\);/, "DAILY_CHALLENGE_POOL"),
+        extractBlock(/function getLocalDateKey\([^\n]+\{[\s\S]*?\n\}/, "getLocalDateKey"),
+        extractBlock(/function generateDailyChallengesForDate\([^\n]+\{[\s\S]*?\n\}/, "generateDailyChallengesForDate"),
+        extractBlock(/function normalizeDailyChallengesState\([^\n]+\{[\s\S]*?\n\}/, "normalizeDailyChallengesState"),
+        extractBlock(/function calculateMatchCoinReward\([^\n]+\{[\s\S]*?\n\}/, "calculateMatchCoinReward"),
+        extractBlock(/function applyMatchToDailyChallenges\([^\n]+\{[\s\S]*?\n\}/, "applyMatchToDailyChallenges"),
+        extractBlock(/function claimDailyChallengeReward\([^\n]+\{[\s\S]*?\n\}/, "claimDailyChallengeReward"),
+        extractBlock(/function claimDailyGiftReward\([^\n]+\{[\s\S]*?\n\}/, "claimDailyGiftReward"),
+        extractBlock(/function isSkinUnlockedForUser\([^\n]+\{[\s\S]*?\n\}/, "isSkinUnlockedForUser"),
+        extractBlock(/function unlockSkinWithCoins\([^\n]+\{[\s\S]*?\n\}/, "unlockSkinWithCoins")
+    ];
+
+    const sandbox = {
+        SKIN_CATALOG,
+        getSkinCoinPrice,
+        canUnlockSkinWithCoins
+    };
+    vm.runInNewContext(snippets.join("\n\n"), sandbox);
+
+    // 1. Calcul récompenses de fin de partie
+    const rankedWin = sandbox.calculateMatchCoinReward({
+        isWin: true,
+        isRanked: true,
+        captures: 3,
+        dailyStreak: 4
+    });
+    assert.strictEqual(rankedWin.participation, 15);
+    assert.strictEqual(rankedWin.victory, 60);
+    assert.strictEqual(rankedWin.capturesBonus, 30);
+    assert.strictEqual(rankedWin.streakBonus, 15);
+    assert.strictEqual(rankedWin.total, 120);
+
+    const localLoss = sandbox.calculateMatchCoinReward({
+        isWin: false,
+        isRanked: false,
+        captures: 1,
+        dailyStreak: 1
+    });
+    assert.strictEqual(localLoss.total, 25);
+
+    // 2. Cadeau du jour (+50 pièces, 1x/jour)
+    const state = {
+        coins: 10,
+        unlockedSkins: ["classic", "flag"],
+        dailyGiftLastDate: "",
+        dailyChallenges: { date: "2026-12-21", items: sandbox.generateDailyChallengesForDate("2026-12-21") }
+    };
+    assert.strictEqual(state.dailyChallenges.items.length, 3);
+
+    const gift1 = sandbox.claimDailyGiftReward(state, "2026-12-21");
+    assert.strictEqual(gift1.ok, true);
+    assert.strictEqual(gift1.reward, 50);
+    assert.strictEqual(state.coins, 60);
+
+    const giftDup = sandbox.claimDailyGiftReward(state, "2026-12-21");
+    assert.strictEqual(giftDup.ok, false);
+    assert.strictEqual(giftDup.error, "ALREADY_CLAIMED_TODAY");
+    assert.strictEqual(state.coins, 60);
+
+    const giftNextDay = sandbox.claimDailyGiftReward(state, "2026-12-22");
+    assert.strictEqual(giftNextDay.ok, true);
+    assert.strictEqual(state.coins, 110);
+
+    // 3. Défis du jour : progression, réclamation unique, reset au jour suivant
+    const targetDay = "2026-12-21";
+    state.dailyChallenges = sandbox.normalizeDailyChallengesState(null, targetDay);
+    const firstChallenge = state.dailyChallenges.items[0];
+    const incompleteClaim = sandbox.claimDailyChallengeReward(state, firstChallenge.id, targetDay);
+    assert.strictEqual(incompleteClaim.ok, false);
+    assert.strictEqual(incompleteClaim.error, "CHALLENGE_INCOMPLETE");
+
+    state.dailyChallenges = sandbox.applyMatchToDailyChallenges(state.dailyChallenges, targetDay, {
+        captures: 5,
+        sixes: 4,
+        isWin: true
+    });
+    state.dailyChallenges = sandbox.applyMatchToDailyChallenges(state.dailyChallenges, targetDay, {
+        captures: 1,
+        sixes: 1,
+        isWin: false
+    });
+    state.dailyChallenges.items.forEach(item => {
+        assert.strictEqual(item.progress, item.target);
+    });
+
+    const coinsBeforeChallenges = state.coins;
+    const claim1 = sandbox.claimDailyChallengeReward(state, firstChallenge.id, targetDay);
+    assert.strictEqual(claim1.ok, true);
+    assert.strictEqual(state.coins, coinsBeforeChallenges + firstChallenge.reward);
+
+    const claimDup = sandbox.claimDailyChallengeReward(state, firstChallenge.id, targetDay);
+    assert.strictEqual(claimDup.ok, false);
+    assert.strictEqual(claimDup.error, "ALREADY_CLAIMED");
+    assert.strictEqual(state.coins, coinsBeforeChallenges + firstChallenge.reward);
+
+    // Nouveau jour -> réinitialisation à 0/target
+    const nextDayChallenges = sandbox.normalizeDailyChallengesState(state.dailyChallenges, "2026-12-22");
+    assert.strictEqual(nextDayChallenges.date, "2026-12-22");
+    nextDayChallenges.items.forEach(item => {
+        assert.strictEqual(item.progress, 0);
+        assert.strictEqual(item.claimed, false);
+    });
+
+    // 4. Déblocage des skins avec pièces + interdiction absolue de débloquer 'founder'
+    assert.strictEqual(sandbox.isSkinUnlockedForUser("classic", state, false), true);
+    assert.strictEqual(sandbox.isSkinUnlockedForUser("flag", state, false), true);
+    assert.strictEqual(sandbox.isSkinUnlockedForUser("frost", state, false), false);
+    assert.strictEqual(sandbox.isSkinUnlockedForUser("founder", state, false), false);
+    assert.strictEqual(sandbox.isSkinUnlockedForUser("founder", state, true), true);
+
+    state.coins = 50; // insuffisant pour frost (80)
+    const tooPoor = sandbox.unlockSkinWithCoins(state, "frost");
+    assert.strictEqual(tooPoor.ok, false);
+    assert.strictEqual(tooPoor.error, "INSUFFICIENT_COINS");
+    assert.strictEqual(tooPoor.missing, 30);
+
+    state.coins = 99999;
+    const founderTry = sandbox.unlockSkinWithCoins(state, "founder", { isCreator: false });
+    assert.strictEqual(founderTry.ok, false);
+    assert.strictEqual(founderTry.error, "FOUNDER_EXCLUSIVE");
+    assert.strictEqual(state.unlockedSkins.includes("founder"), false);
+    assert.strictEqual(state.coins, 99999);
+
+    const frostBuy = sandbox.unlockSkinWithCoins(state, "frost");
+    assert.strictEqual(frostBuy.ok, true);
+    assert.strictEqual(frostBuy.price, 80);
+    assert.strictEqual(state.coins, 99999 - 80);
+    assert.strictEqual(sandbox.isSkinUnlockedForUser("frost", state, false), true);
+});
+
+testCase("Audit : isValidCountry accepte OTHER et isValidClientId valide strictement", () => {
+    assert.strictEqual(isValidCountry("OTHER"), true);
+    assert.strictEqual(isValidCountry(" other "), true);
+    assert.strictEqual(isValidCountry("ZZZ"), false);
+    assert.strictEqual(isValidClientId("player-123"), true);
+    assert.strictEqual(isValidClientId(""), false);
+    assert.strictEqual(isValidClientId("   "), false);
+    assert.strictEqual(isValidClientId(12345), false);
+    assert.strictEqual(isValidClientId("x".repeat(81)), false);
+});
+
+testCase("Audit : startGame refuse si moins de 2 joueurs sont connectés", () => {
+    const gm = creerGestionnaireDeRooms();
+    const created = gm.createRoom("host", "Host");
+    const roomId = created.room.roomId;
+    gm.joinRoom(roomId, "p2", "Guest");
+    gm.markDisconnected(roomId, "p2");
+
+    const started = gm.startGame(roomId, "host");
+    assert.strictEqual(started.ok, false);
+    assert.strictEqual(started.error, "NOT_ENOUGH_PLAYERS");
+});
+
+testCase("Audit : leaveRoom en partie non classée coupe le timer quand il reste < 2 joueurs", () => {
+    const gm = creerGestionnaireDeRooms();
+    const created = gm.createRoom("host", "Host");
+    const roomId = created.room.roomId;
+    gm.joinRoom(roomId, "p2", "Guest");
+    gm.startGame(roomId, "host");
+
+    const room = gm.getRoom(roomId);
+    room.turnTimer = setTimeout(() => {}, 60000);
+    room.turnDeadlineAt = Date.now() + 30000;
+
+    const left = handleRoomLeaveRequest({
+        gestionnaireRooms: gm,
+        roomId,
+        clientId: "p2"
+    });
+    assert.strictEqual(left.ok, true);
+    assert.strictEqual(room.turnTimer, null);
+    assert.strictEqual(room.turnDeadlineAt, null);
+});
+
+testCase("Audit : handleGameEmoteRequest refuse roomId/clientId invalides", () => {
+    const gm = creerGestionnaireDeRooms();
+    assert.strictEqual(
+        handleGameEmoteRequest({ gestionnaireRooms: gm, roomId: "bad room!", clientId: "p1", emoteId: "fire" }).error,
+        "INVALID_INPUT"
+    );
+    assert.strictEqual(
+        handleGameEmoteRequest({ gestionnaireRooms: gm, roomId: "LUDO-12345", clientId: 42, emoteId: "fire" }).error,
+        "INVALID_INPUT"
+    );
+});
+
+testCase("Audit : savePlayerProfileAsync retourne le vrai rang en mode PostgreSQL", async () => {
+    let rankQueryCalled = false;
+    const mockDb = {
+        isPostgresEnabled: () => true,
+        query: async (sql) => {
+            if (String(sql).includes("INSERT INTO players")) {
+                return {
+                    rowCount: 1,
+                    rows: [{
+                        pseudo: "RankTester",
+                        bio: "Bio",
+                        country: "OTHER",
+                        skin_id: "classic",
+                        banner_id: "warm",
+                        avatar_url: "",
+                        banner_url: "",
+                        elo: 1120,
+                        wins: 3,
+                        losses: 1,
+                        matches: 4,
+                        streak: 2,
+                        best_streak: 2,
+                        is_creator: false,
+                        updated_at: new Date().toISOString()
+                    }]
+                };
+            }
+            if (String(sql).includes("COUNT(*)::int + 1 AS rank")) {
+                rankQueryCalled = true;
+                return { rowCount: 1, rows: [{ rank: 2 }] };
+            }
+            return { rowCount: 0, rows: [] };
+        }
+    };
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ludo-rank-audit-"));
+    try {
+        const store = createLeaderboardStore({
+            filePath: path.join(tmpDir, "lb.json"),
+            db: mockDb
+        });
+        const saved = await store.savePlayerProfileAsync("pid-audit", {
+            pseudo: "RankTester",
+            bio: "Bio",
+            country: "OTHER",
+            skinId: "classic",
+            bannerId: "warm",
+            avatarUrl: "",
+            bannerUrl: "",
+            isCreator: false
+        });
+        assert.strictEqual(rankQueryCalled, true);
+        assert.strictEqual(saved.rank, 2);
+        assert.strictEqual(saved.country, "OTHER");
+    } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+});
+
+testCase("Audit : script.js démarre sans ReferenceError TDZ et branche les boutons principaux", () => {
+    const vm = require("vm");
+    const noop = () => {};
+    const clickCounts = new Map();
+    const makeStyle = () => new Proxy({ setProperty: noop, removeProperty: noop, getPropertyValue: () => "" }, { get: (t, k) => k in t ? t[k] : "", set: () => true });
+    const makeEl = (tag = "div", id = "") => ({
+        tagName: tag.toUpperCase(),
+        id,
+        hidden: true,
+        disabled: false,
+        value: "",
+        textContent: "",
+        innerHTML: "",
+        checked: false,
+        options: [],
+        dataset: {},
+        style: makeStyle(),
+        children: [],
+        childNodes: [],
+        classList: { add: noop, remove: noop, toggle: () => false, contains: () => false },
+        setAttribute: noop,
+        getAttribute: () => null,
+        removeAttribute: noop,
+        appendChild: function (c) { this.children.push(c); return c; },
+        append: noop,
+        prepend: noop,
+        replaceChildren: noop,
+        remove: noop,
+        addEventListener: (type) => {
+            if (type === "click" && id) clickCounts.set(id, (clickCounts.get(id) || 0) + 1);
+        },
+        removeEventListener: noop,
+        focus: noop,
+        blur: noop,
+        click: noop,
+        querySelector: () => makeEl(),
+        querySelectorAll: () => [],
+        closest: () => null,
+        getBoundingClientRect: () => ({ width: 400, height: 400, top: 0, left: 0, right: 400, bottom: 400 }),
+        scrollBy: noop,
+        scrollTop: 0,
+        scrollHeight: 0,
+        offsetWidth: 100
+    });
+    const els = new Map();
+    const doc = {
+        body: makeEl("body", "BODY"),
+        documentElement: makeEl("html", "HTML"),
+        title: "monludo",
+        hidden: false,
+        activeElement: null,
+        getElementById: (id) => {
+            if (!els.has(id)) els.set(id, makeEl("div", id));
+            return els.get(id);
+        },
+        querySelector: () => makeEl(),
+        querySelectorAll: () => [],
+        createElement: (t) => makeEl(t),
+        createTextNode: (t) => ({ nodeType: 3, textContent: t }),
+        createDocumentFragment: () => makeEl("frag"),
+        addEventListener: noop,
+        removeEventListener: noop,
+        dispatchEvent: noop
+    };
+    const store = new Map();
+    const ls = {
+        getItem: (k) => store.has(k) ? store.get(k) : null,
+        setItem: (k, v) => store.set(k, String(v)),
+        removeItem: (k) => store.delete(k)
+    };
+    const win = {
+        document: doc,
+        localStorage: ls,
+        sessionStorage: ls,
+        location: { origin: "http://127.0.0.1:3000", href: "http://127.0.0.1:3000/", search: "", pathname: "/", hash: "" },
+        history: { replaceState: noop },
+        navigator: { userAgent: "", vibrate: noop, clipboard: { writeText: () => Promise.resolve() } },
+        matchMedia: () => ({ matches: false, addEventListener: noop, removeEventListener: noop }),
+        addEventListener: noop,
+        removeEventListener: noop,
+        setTimeout: () => 1,
+        clearTimeout: noop,
+        setInterval: () => 1,
+        clearInterval: noop,
+        requestAnimationFrame: () => 1,
+        cancelAnimationFrame: noop,
+        scrollTo: noop,
+        console: { log: noop, warn: noop, error: noop, info: noop },
+        URL, URLSearchParams, Date, Math, JSON, Set, Map, Array, Object, Number, String, Boolean, RegExp, Error, Promise,
+        parseInt, parseFloat, isNaN, isFinite, encodeURIComponent, decodeURIComponent,
+        CustomEvent: function (n, o) { this.type = n; this.detail = o && o.detail; },
+        MutationObserver: function () { this.observe = noop; this.disconnect = noop; },
+        ResizeObserver: function () { this.observe = noop; this.disconnect = noop; },
+        Event: function (n) { this.type = n; },
+        getComputedStyle: () => makeStyle(),
+        fetch: () => Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({}) })
+    };
+    win.window = win;
+    win.self = win;
+    win.globalThis = win;
+    const ctx = vm.createContext(win);
+    const files = [
+        "shared/constants.js", "shared/state.js", "shared/skins.js", "shared/rules.js",
+        "shared/bot.js", "shared/move.js", "shared/turn.js", "shared/game.js",
+        "audio.js", "script.js"
+    ];
+    for (const f of files) {
+        vm.runInContext(fs.readFileSync(path.join(__dirname, f), "utf8"), ctx, { filename: f });
+    }
+    ["playNowButton", "navShop", "navRanking", "settingsButton", "openOnlineLobbyBtn", "diceButton", "soundButton", "createRoomBtn", "joinRoomBtn"].forEach(id => {
+        assert.ok((clickCounts.get(id) || 0) >= 1, "Le bouton #" + id + " doit avoir un listener click");
+    });
+});
+
+testCase("Étape 6 : Mode Spectateur (watch:true, salle pleine, lecture seule, zéro fuite token)", () => {
+    const gm = creerGestionnaireDeRooms();
+    const created = gm.createRoom("h1", "Alice", null, false);
+    const room = created.room;
+    gm.joinRoom(room.roomId, "p2", "Bob");
+    gm.joinRoom(room.roomId, "p3", "Chloé");
+    gm.joinRoom(room.roomId, "p4", "Dylan");
+
+    // 5e arrivant avec allowSpectator: true rejoint en spectateur
+    const fullSpec = gm.joinRoom(room.roomId, "s1", "Eve", null, null, false, { allowSpectator: true });
+    assert.strictEqual(fullSpec.ok, true);
+    assert.strictEqual(fullSpec.role, "spectator");
+    assert.strictEqual(gm.isSpectator(room, "s1"), true);
+    assert.strictEqual(gm.getSpectatorCount(room), 1);
+
+    // Demande explicite watch: true
+    const watchSpec = gm.joinRoom(room.roomId, "s2", "Frank", null, null, false, { watch: true });
+    assert.strictEqual(watchSpec.ok, true);
+    assert.strictEqual(watchSpec.role, "spectator");
+    assert.strictEqual(gm.getSpectatorCount(room), 2);
+
+    // sanitizeRoomForBroadcast expose spectatorCount sans fuite privée
+    const vue = sanitizeRoomForBroadcast(room);
+    assert.strictEqual(vue.spectatorCount, 2);
+    assert.strictEqual("spectators" in vue, false);
+
+    // Démarrage par l'hôte, rejet strict de toutes actions spectateur
+    const badStart = handleGameStartRequest({ gestionnaireRooms: gm, roomId: room.roomId, clientId: "s1" });
+    assert.strictEqual(badStart.ok, false);
+    assert.strictEqual(badStart.error, "SPECTATOR_NOT_ALLOWED");
+
+    const started = handleGameStartRequest({ gestionnaireRooms: gm, roomId: room.roomId, clientId: "h1" });
+    assert.strictEqual(started.ok, true);
+
+    const badRoll = handleGameRollRequest({ gestionnaireRooms: gm, roomId: room.roomId, clientId: "s1" });
+    assert.strictEqual(badRoll.ok, false);
+    assert.strictEqual(badRoll.error, "SPECTATOR_NOT_ALLOWED");
+
+    const badMove = handleGameMoveRequest({ gestionnaireRooms: gm, roomId: room.roomId, clientId: "s1", tokenIndex: 0, targetPosition: 0 });
+    assert.strictEqual(badMove.ok, false);
+    assert.strictEqual(badMove.error, "SPECTATOR_NOT_ALLOWED");
+
+    const badRematch = handleGameRematchRequest({ gestionnaireRooms: gm, roomId: room.roomId, clientId: "s1" });
+    assert.strictEqual(badRematch.ok, false);
+    assert.strictEqual(badRematch.error, "SPECTATOR_NOT_ALLOWED");
+
+    const badEmote = handleGameEmoteRequest({ gestionnaireRooms: gm, roomId: room.roomId, clientId: "s1", emoteId: "thumbsup" });
+    assert.strictEqual(badEmote.ok, false);
+    assert.strictEqual(badEmote.error, "SPECTATOR_NOT_ALLOWED");
+
+    // Reconnexion spectateur par token valide
+    gm.markSpectatorDisconnected(room.roomId, "s1");
+    assert.strictEqual(gm.getSpectatorCount(room), 1);
+    const badReconn = gm.reconnectPlayer(room.roomId, "s1", "sock-bad", "wrong-token");
+    assert.strictEqual(badReconn.ok, false);
+    const goodReconn = gm.reconnectPlayer(room.roomId, "s1", "sock-s1", fullSpec.spectator.playerToken);
+    assert.strictEqual(goodReconn.ok, true);
+    assert.strictEqual(goodReconn.role, "spectator");
+    assert.strictEqual(gm.getSpectatorCount(room), 2);
+});
+
+testCase("Étape 6 : Série Best-of-3 (progression 1/3 → 2/3 → champion → nouvelle série)", () => {
+    const gm = creerGestionnaireDeRooms();
+    const room = gm.createRoom("h1", "Alice", null, false, { seriesEnabled: false }).room;
+    gm.joinRoom(room.roomId, "p2", "Bob");
+
+    // Seul l'hôte peut activer Best-of-3 en waiting
+    const nonHost = gm.setSeriesConfig(room.roomId, "p2", true);
+    assert.strictEqual(nonHost.ok, false);
+    assert.strictEqual(nonHost.error, gm.ERRORS.NOT_ROOM_HOST);
+
+    const enabled = gm.setSeriesConfig(room.roomId, "h1", true);
+    assert.strictEqual(enabled.ok, true);
+    assert.strictEqual(enabled.series.bestOf, 3);
+    assert.strictEqual(enabled.series.targetWins, 2);
+    assert.strictEqual(enabled.series.round, 1);
+
+    gm.startGame(room.roomId, "h1");
+    // Victoire Manche 1 par rouge (idempotent si rappelé sur la même manche)
+    room.gameState.winner = "red";
+    const afterR1 = gm.recordSeriesWin(room, "red");
+    assert.strictEqual(afterR1.wins.red, 1);
+    assert.strictEqual(afterR1.winnerColor, null);
+    const afterR1Dup = gm.recordSeriesWin(room, "red");
+    assert.strictEqual(afterR1Dup.wins.red, 1);
+
+    // Revanche -> Manche 2/3 en conservant le score
+    gm.requestRematch(room.roomId, "h1");
+    const r2Start = gm.requestRematch(room.roomId, "p2");
+    assert.strictEqual(r2Start.ok, true);
+    assert.strictEqual(r2Start.reset, true);
+    assert.strictEqual(r2Start.newSeriesStarted, false);
+    assert.strictEqual(r2Start.series.round, 2);
+    assert.strictEqual(r2Start.series.wins.red, 1);
+
+    // Victoire Manche 2 par rouge -> Champion de la série !
+    room.gameState.winner = "red";
+    const afterR2 = gm.recordSeriesWin(room, "red");
+    assert.strictEqual(afterR2.wins.red, 2);
+    assert.strictEqual(afterR2.winnerColor, "red");
+
+    // Nouvelle série -> reset round 1 et scores 0-0
+    gm.requestRematch(room.roomId, "h1");
+    const newSeries = gm.requestRematch(room.roomId, "p2");
+    assert.strictEqual(newSeries.ok, true);
+    assert.strictEqual(newSeries.reset, true);
+    assert.strictEqual(newSeries.newSeriesStarted, true);
+    assert.strictEqual(newSeries.series.round, 1);
+    assert.deepStrictEqual(newSeries.series.wins, {});
+    assert.strictEqual(newSeries.series.winnerColor, null);
+});
+
 Promise.all(pendingAsyncTests).then(() => {
     console.log(process.exitCode ? "\n✗ DES TESTS ONT ÉCHOUÉ" : "\n✓ TOUS LES TESTS PASSENT");
 });
-

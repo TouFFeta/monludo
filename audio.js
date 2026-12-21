@@ -354,6 +354,23 @@
         });
     }
 
+    function playEmote() {
+        if (!canPlay("sfxEnabled")) return;
+        runWithAudioContext(function (context) {
+            const start = context.currentTime + 0.006;
+            scheduleTone(context, 540, start, 0.075, 0.014, "sine", 780);
+        });
+    }
+
+    function playCoinClaim() {
+        if (!canPlay("sfxEnabled")) return;
+        runWithAudioContext(function (context) {
+            const start = context.currentTime + 0.008;
+            scheduleTone(context, 987.77, start, 0.085, 0.018, "triangle");
+            scheduleTone(context, 1318.51, start + 0.07, 0.16, 0.020, "sine");
+        });
+    }
+
     function scheduleAmbientNote(context) {
         const melody = [783.99, 659.25, 587.33, 659.25, 880, 783.99, 659.25, 523.25];
         const frequency = melody[ambientIndex % melody.length];
@@ -451,6 +468,8 @@
         playCapture,
         playSkinPreview,
         playArrive,
-        playWin
+        playWin,
+        playEmote,
+        playCoinClaim
     });
 });

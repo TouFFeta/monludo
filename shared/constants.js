@@ -243,6 +243,33 @@
 
 
 	/* ============================================================
+	   THÈME SAISONNIER & EMOTES EN LIGNE
+	   ------------------------------------------------------------
+	   Interrupteur saisonnier simple (1 seule ligne à changer) :
+	   active : 'default' | 'winter' | 'spring' | 'summer'
+	   ============================================================ */
+
+	const SEASON_CONFIG = Object.freeze({
+		active: "winter",
+		themes: Object.freeze({
+			default: Object.freeze({ label: "", badge: "", subtitle: "" }),
+			winter:  Object.freeze({ label: "Édition Hiver", badge: "❄️ Saison Hiver", subtitle: "Saison hivernale · Flocons sur le plateau" }),
+			spring:  Object.freeze({ label: "Édition Printemps", badge: "🌸 Saison Printemps", subtitle: "Saison Sakura · Floraison sur le plateau" }),
+			summer:  Object.freeze({ label: "Édition Été", badge: "☀️ Saison Été", subtitle: "Saison solaire · Tournois d'été" })
+		})
+	});
+
+	const GAME_EMOTES = Object.freeze([
+		Object.freeze({ id: "thumbsup", emoji: "👍", label: "Bien joué" }),
+		Object.freeze({ id: "laugh",    emoji: "😂", label: "Haha" }),
+		Object.freeze({ id: "fire",     emoji: "🔥", label: "En feu" }),
+		Object.freeze({ id: "crown",    emoji: "👑", label: "Roi" }),
+		Object.freeze({ id: "wow",      emoji: "😮", label: "Oh !" }),
+		Object.freeze({ id: "wave",     emoji: "👋", label: "Salut" })
+	]);
+
+
+	/* ============================================================
 	   EXPORTS
 	   ============================================================ */
 
@@ -263,6 +290,8 @@
 		SAFE_RING_INDEXES,
 		DICE_PIP_PATTERNS,
 		BOT_CONFIG,
-		GAME_MODES
+		GAME_MODES,
+		SEASON_CONFIG,
+		GAME_EMOTES
 	};
 });
